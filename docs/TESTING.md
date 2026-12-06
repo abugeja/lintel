@@ -60,11 +60,11 @@ but untested against the relay: try it on mobile data and send the `webrtc:` log
 ## 2. Install on the camera (ACAP)
 
 ```sh
-sh acap/build.sh            # -> build/Lintel_0_1_0_aarch64.eap
+sh acap/build.sh            # -> build/Lintel_0_2_0_aarch64.eap
 ```
 
 On the camera (AXIS OS 12): **Apps → Allow unsigned apps** on, **Add app**,
-upload the `.eap`, start it. Then set the app's parameters (Name, Pin,
+upload the `.eap`, start it. Then set the app's parameters (Name, Pin, Audio,
 MotionTopics, FPS) and open the app.
 
 Things only a device can confirm (please report what you see):
