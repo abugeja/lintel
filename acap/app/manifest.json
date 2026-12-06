@@ -9,7 +9,7 @@
       "architecture": "aarch64",
       "runMode": "respawnOnFailure",
       "runOptions": "-acap",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     "configuration": {
       "settingPage": "index.html",
@@ -17,7 +17,8 @@
         { "name": "Name", "default": "Front Camera", "type": "string" },
         { "name": "Pin", "default": "", "type": "string" },
         { "name": "MotionTopics", "default": "", "type": "string" },
-        { "name": "FPS", "default": "25", "type": "string" }
+        { "name": "FPS", "default": "25", "type": "string" },
+        { "name": "Audio", "default": "no", "type": "string" }
       ],
       "reverseProxy": [
         { "apiPath": "ui", "target": "http://localhost:8090", "access": "admin" }

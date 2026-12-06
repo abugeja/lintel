@@ -15,5 +15,6 @@
     "tnsaxis:CameraApplicationPlatform/ObjectAnalytics/Device1Scenario3"
   ],
   "motion_hold_seconds": 60,
-  "fps": 25
+  "fps": 25,
+  "audio": false
 }

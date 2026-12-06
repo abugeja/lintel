@@ -198,3 +198,91 @@ func (c *Camera) client() *http.Client {
 		Transport: &digest.Transport{Username: c.User, Password: c.Password},
 	}
 }
+
+// AudioPacket is one Opus packet from the camera's microphone.
+type AudioPacket struct {
+	Payload []byte // one Opus packet (20 ms)
+	PTS     uint32 // 48 kHz RTP timestamp
+}
+
+// AudioURL is the RTSP URL for the camera's microphone as Opus, which the
+// camera encodes itself (AXIS OS lists "opus" under Properties.Audio.Format).
+func (c *Camera) AudioURL(host string) string {
+	q := url.Values{}
+	q.Set("video", "0")
+	q.Set("audio", "1")
+	q.Set("audiocodec", "opus")
+	q.Set("audiosamplerate", "16000")
+	q.Set("audiobitrate", "24000")
+	u := url.URL{Scheme: "rtsp", User: url.UserPassword(c.User, c.Password), Host: host,
+		Path: "/axis-media/media.amp", RawQuery: q.Encode()}
+	return u.String()
+}
+
+// StreamAudio plays the camera's microphone until ctx ends or the stream
+// fails. Audio must be enabled on the camera (System > Audio).
+func (c *Camera) StreamAudio(ctx context.Context, fn func(AudioPacket)) error {
+	var client *rtsp.Conn
+	var lastErr error
+	for _, host := range c.mediaHosts() {
+		cl := rtsp.NewClient(c.AudioURL(host))
+		cl.Transport = "tcp"
+		cl.Timeout = 10 * time.Second
+		if err := cl.Dial(); err != nil {
+			lastErr = fmt.Errorf("axis: audio dial %s: %w", host, err)
+			continue
+		}
+		if err := cl.Describe(); err != nil {
+			_ = cl.Close()
+			lastErr = fmt.Errorf("axis: audio describe %s: %w", host, err)
+			continue
+		}
+		client = cl
+		break
+	}
+	if client == nil {
+		return lastErr
+	}
+	defer client.Close()
+
+	var media *core.Media
+	var codec *core.Codec
+	for _, m := range client.Medias {
+		for _, cd := range m.Codecs {
+			if m.Kind == core.KindAudio && cd.Name == core.CodecOpus {
+				media, codec = m, cd
+			}
+		}
+	}
+	if codec == nil {
+		return errors.New("axis: camera offered no Opus audio (is audio enabled?)")
+	}
+	track, err := client.GetTrack(media, codec)
+	if err != nil {
+		return fmt.Errorf("axis: audio setup: %w", err)
+	}
+	sender := core.NewSender(media, codec)
+	sender.Handler = func(p *rtp.Packet) {
+		fn(AudioPacket{Payload: append([]byte(nil), p.Payload...), PTS: p.Timestamp})
+	}
+	sender.WithParent(track)
+	sender.Start()
+	defer sender.Close()
+
+	if err := client.Play(); err != nil {
+		return fmt.Errorf("axis: audio play: %w", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- client.Start() }()
+	select {
+	case <-ctx.Done():
+		_ = client.Stop()
+		<-done
+		return ctx.Err()
+	case err := <-done:
+		if err == nil {
+			err = io.EOF
+		}
+		return err
+	}
+}

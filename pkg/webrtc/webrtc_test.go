@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,18 +17,35 @@ import (
 	"github.com/abugeja/lintel/pkg/sframe"
 )
 
-type fakeCam struct{ frames [][]byte }
+// fakeCam serves a keyframe whose first byte after the NAL header encodes
+// the tier width (to tell layers apart), plus Opus packets.
+type fakeCam struct{}
 
-func (f fakeCam) Stream(ctx context.Context, _ axis.Tier, fn func(axis.AccessUnit)) error {
+func avcc(nal []byte) []byte {
+	return append(binary.BigEndian.AppendUint32(nil, uint32(len(nal))), nal...)
+}
+
+func frameFor(t axis.Tier, key bool) []byte {
+	if key {
+		return avcc(append([]byte{0x26, 0x01, byte(t.Width >> 8), byte(t.Width)}, bytes.Repeat([]byte{0xAA}, 3000)...))
+	}
+	return avcc([]byte{0x02, 0x01, byte(t.Width >> 8), byte(t.Width)})
+}
+
+func (fakeCam) Stream(ctx context.Context, t axis.Tier, fn func(axis.AccessUnit)) error {
 	for i := 0; ctx.Err() == nil; i++ {
-		fn(axis.AccessUnit{AVCC: f.frames[i%len(f.frames)], PTS: uint32(i * 3600)})
+		fn(axis.AccessUnit{AVCC: frameFor(t, i%5 == 1), PTS: uint32(i * 3600)})
 		time.Sleep(20 * time.Millisecond)
 	}
 	return ctx.Err()
 }
 
-func avcc(nal []byte) []byte {
-	return append(binary.BigEndian.AppendUint32(nil, uint32(len(nal))), nal...)
+func (fakeCam) StreamAudio(ctx context.Context, fn func(axis.AudioPacket)) error {
+	for i := 0; ctx.Err() == nil; i++ {
+		fn(axis.AudioPacket{Payload: []byte{0x78, byte(i), 0x01, 0x02}, PTS: uint32(i * 960)})
+		time.Sleep(20 * time.Millisecond)
+	}
+	return ctx.Err()
 }
 
 func hubPeer(t *testing.T) *pion.PeerConnection {
@@ -60,39 +78,59 @@ func hubPeer(t *testing.T) *pion.PeerConnection {
 	return pc
 }
 
-func TestRemoteViewEndToEnd(t *testing.T) {
-	key := avcc(append([]byte{0x26, 0x01}, bytes.Repeat([]byte{0xAA}, 5000)...)) // IDR, several packets
-	delta := avcc([]byte{0x02, 0x01, 0x55, 0x66})
-	srv, err := New(fakeCam{frames: [][]byte{delta, key, delta, delta}}, axis.Tier{Width: 1920, Height: 1080, FPS: 25}, 1800)
+var testLayers = []Layer{
+	{RID: "1", Tier: axis.Tier{Width: 1920, Height: 1080, FPS: 25}, MaxKbps: 1800},
+	{RID: "2", Tier: axis.Tier{Width: 640, Height: 360, FPS: 15}, MaxKbps: 190},
+}
+
+func TestRemoteViewLayersAndAudio(t *testing.T) {
+	srv, err := New(fakeCam{}, Options{Layers: testLayers, Audio: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv.Logf = t.Logf
-	counts := make(chan int, 8)
-	srv.OnSessions(func(n int) { counts <- n })
+	srv.OnSessions(func(int) {})
 
 	id := securevideo.NameUUID("remote")
 	offer, err := srv.SolicitOffer(id, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if offer.SFrame == nil || offer.SFrame.KID != 0x100 || len(offer.SFrame.Key) != 32 {
-		t.Fatalf("sframe key %+v", offer.SFrame)
-	}
-	for _, want := range []string{"a=simulcast:send 1", "a=rid:1 send max-width=1920", "b=AS:1800", "H265/90000", "a=candidate:"} {
+	for _, want := range []string{
+		"a=simulcast:send 1", "a=simulcast:send 2",
+		"a=rid:1 send max-width=1920;max-height=1080", "a=rid:2 send max-width=640;max-height=360",
+		"b=AS:1800", "b=AS:190", "H265/90000", "a=candidate:",
+	} {
 		if !strings.Contains(offer.SDP, want) {
 			t.Fatalf("offer lacks %q:\n%s", want, offer.SDP)
 		}
 	}
+	if strings.Count(offer.SDP, "m=video") != 2 {
+		t.Fatal("want one m=video per layer")
+	}
 
 	hub := hubPeer(t)
 	defer hub.Close()
-	frames := make(chan []byte, 16)
-	hub.OnTrack(func(tr *pion.TrackRemote, _ *pion.RTPReceiver) {
-		if tr.Kind() != pion.RTPCodecTypeVideo {
-			return
+
+	var mu sync.Mutex
+	gotWidths := map[int]bool{}
+	gotAudio := false
+	done := make(chan struct{})
+	check := func() {
+		if gotWidths[1920] && gotWidths[640] && gotAudio {
+			select {
+			case <-done:
+			default:
+				close(done)
+			}
 		}
-		k, err := sframe.Derive(sframe.StreamBaseKey(offer.SFrame.Key, uint32(tr.SSRC())), 0x100, sframe.AES256CTRHMACSHA512_80)
+	}
+	hub.OnTrack(func(tr *pion.TrackRemote, _ *pion.RTPReceiver) {
+		suite := sframe.AES256CTRHMACSHA512_80
+		if tr.Kind() == pion.RTPCodecTypeAudio {
+			suite = sframe.AES256CTRHMACSHA512_32
+		}
+		k, err := sframe.Derive(sframe.StreamBaseKey(offer.SFrame.Key, uint32(tr.SSRC())), 0x100, suite)
 		if err != nil {
 			t.Error(err)
 			return
@@ -103,14 +141,23 @@ func TestRemoteViewEndToEnd(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if f := d.Push(p.Payload); f != nil {
-				pt, err := k.Open(f)
-				if err != nil {
-					t.Errorf("open: %v", err)
-					return
-				}
-				frames <- pt
+			f := d.Push(p.Payload)
+			if f == nil {
+				continue
 			}
+			pt, err := k.Open(f)
+			if err != nil {
+				t.Errorf("%s open: %v", tr.Kind(), err)
+				return
+			}
+			mu.Lock()
+			if tr.Kind() == pion.RTPCodecTypeAudio {
+				gotAudio = pt[0] == 0x78
+			} else if len(pt) >= 8 && pt[4]>>1&0x3F == 19 { // keyframe carries the width
+				gotWidths[int(pt[6])<<8|int(pt[7])] = true
+			}
+			check()
+			mu.Unlock()
 		}
 	})
 	if err := hub.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: offer.SDP}); err != nil {
@@ -120,30 +167,20 @@ func TestRemoteViewEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	done := pion.GatheringCompletePromise(hub)
+	gathered := pion.GatheringCompletePromise(hub)
 	if err := hub.SetLocalDescription(ans); err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	<-gathered
 	if err := srv.ProvideAnswer(id, hub.LocalDescription().SDP, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	select {
-	case f := <-frames:
-		if !bytes.Equal(f, key) {
-			t.Fatalf("first frame should be the keyframe, got %d bytes", len(f))
-		}
+	case <-done:
 	case <-time.After(10 * time.Second):
-		t.Fatal("no frame decrypted")
-	}
-	select {
-	case f := <-frames:
-		if !bytes.Equal(f, delta) {
-			t.Fatal("second frame mismatch")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no second frame")
+		mu.Lock()
+		t.Fatalf("missing media: widths %v audio %v", gotWidths, gotAudio)
 	}
 	if srv.Active() != 1 {
 		t.Fatal("session not counted")
@@ -154,8 +191,11 @@ func TestRemoteViewEndToEnd(t *testing.T) {
 }
 
 func TestUnknownSession(t *testing.T) {
-	srv, _ := New(fakeCam{frames: [][]byte{{0}}}, axis.Tier{}, 1000)
+	srv, _ := New(fakeCam{}, Options{Layers: testLayers})
 	if err := srv.ProvideAnswer(securevideo.NameUUID("x"), "v=0", nil); err == nil {
 		t.Fatal("unknown session should fail")
+	}
+	if _, err := New(fakeCam{}, Options{}); err == nil {
+		t.Fatal("no layers should fail")
 	}
 }

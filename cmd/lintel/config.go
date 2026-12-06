@@ -43,6 +43,10 @@ type Config struct {
 	// FPS is the camera's capture rate (25 for 50 Hz, 30 for 60 Hz).
 	FPS int `json:"fps"`
 
+	// Audio forwards the camera's microphone (Opus, encoded by the camera) to
+	// live and remote viewers. Enable audio on the camera first.
+	Audio bool `json:"audio"`
+
 	// Debug logs every HomeKit request.
 	Debug bool `json:"debug"`
 }
@@ -84,6 +88,7 @@ func acapConfig(ctx context.Context) (*Config, error) {
 			c.MotionTopics = append(c.MotionTopics, t)
 		}
 	}
+	c.Audio = strings.EqualFold(p["Audio"], "yes")
 	if v, err := strconv.Atoi(p["FPS"]); err == nil {
 		c.FPS = v
 	}

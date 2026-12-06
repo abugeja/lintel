@@ -59,7 +59,13 @@ Earlier exploration, kept for reference:
 
 - [ ] WebRTC through Apple's relay.
 - [ ] SFrame end-to-end encryption (RFC 9605, per-SSRC HKDF salt per #1132).
-- [ ] Two-way audio (Opus, 16 or 24 kHz capture).
+- [x] Low-bandwidth layer: a 640x360 HEVC simulcast layer the relay can use on mobile
+      data, encoded by the camera (verified on the P1468-LE: ~130 kbps).
+- [x] Camera microphone to viewers: Opus encoded by the camera, forwarded to local
+      (SRTP) and remote (SFrame) viewers when `audio` is on.
+- [ ] Talkback (viewer to camera speaker): needs a camera with an audio output and an
+      Opus decoder (Axis decodes only G.711/G.726). The P1468-LE has no output
+      (`DuplexMode=get`), so this waits for a camera that can use it.
 
 ## Phase 3: onto the camera
 

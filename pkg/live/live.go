@@ -28,11 +28,17 @@ const MTU = 1378
 // Source opens a camera stream for a tier.
 type Source interface {
 	Stream(ctx context.Context, t axis.Tier, fn func(axis.AccessUnit)) error
+	StreamAudio(ctx context.Context, fn func(axis.AudioPacket)) error
 }
+
+// AudioPayloadType is the RTP payload type of the Opus audio tier.
+const AudioPayloadType = 110
 
 // Server implements securevideo.LiveDelegate.
 type Server struct {
-	src         Source
+	src Source
+	// Audio forwards the camera's microphone when the hub asks for audio.
+	Audio       bool
 	tiers       map[uint32]axis.Tier
 	payloadType uint8
 	srtp        *srtp.Server
@@ -44,11 +50,12 @@ type Server struct {
 }
 
 type session struct {
-	id     securevideo.UUID
-	video  *srtp.Session
-	audio  *srtp.Session
-	cancel context.CancelFunc
-	added  bool
+	id         securevideo.UUID
+	video      *srtp.Session
+	audio      *srtp.Session
+	cancel     context.CancelFunc
+	added      bool
+	audioAdded bool
 }
 
 // New prepares a live server. tiers maps the advertised tier ids to the
@@ -157,8 +164,14 @@ func (s *Server) Start(c securevideo.StreamingControl) error {
 	sess.video.PayloadType = s.payloadType
 	sess.video.Remote.SSRC = c.VideoSSRC
 	sess.audio.Remote.SSRC = c.AudioSSRC
+	sess.audio.PayloadType = AudioPayloadType
+	wantAudio := s.Audio && c.HasAudio
 	if !sess.added {
 		s.srtp.AddSession(sess.video)
+		if wantAudio {
+			s.srtp.AddSession(sess.audio)
+			sess.audioAdded = true
+		}
 		sess.added = true
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -167,6 +180,9 @@ func (s *Server) Start(c securevideo.StreamingControl) error {
 
 	s.logf("live: session %s started on tier %d (%dx%d@%d)", c.Session, c.VideoTier, tier.Width, tier.Height, tier.FPS)
 	go s.run(ctx, sess, tier)
+	if wantAudio && sess.audioAdded {
+		go s.runAudio(ctx, sess)
+	}
 	return nil
 }
 
@@ -210,6 +226,9 @@ func (s *Server) stopLocked(sess *session) {
 	}
 	if sess.added {
 		s.srtp.DelSession(sess.video)
+		if sess.audioAdded {
+			s.srtp.DelSession(sess.audio)
+		}
 	}
 	delete(s.sessions, sess.id)
 }
@@ -225,4 +244,27 @@ func (s *Server) Active() int {
 		}
 	}
 	return n
+}
+
+// runAudio forwards the camera's Opus packets. Apple's guide: Opus is sent at
+// the 48 kHz RTP clock whatever the capture rate.
+func (s *Server) runAudio(ctx context.Context, sess *session) {
+	sequencer := rtp.NewRandomSequencer()
+	for ctx.Err() == nil {
+		err := s.src.StreamAudio(ctx, func(p axis.AudioPacket) {
+			_, _ = sess.audio.WriteRTP(&rtp.Packet{
+				Header:  rtp.Header{Version: 2, SequenceNumber: sequencer.NextSequenceNumber(), Timestamp: p.PTS},
+				Payload: p.Payload,
+			})
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		s.logf("live: session %s audio: %v (retrying in 10 s)", sess.id, err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }

@@ -59,6 +59,7 @@ async function refresh() {
   streamEl.title = s.stream_ok ? `Last frame ${s.last_frame || '0s'} ago` : (s.stream_err || '');
   $('viewers').textContent = s.viewers;
   $('remote').textContent = s.remote;
+  $('audio').textContent = s.audio ? 'On' : 'Off';
   $('sessions').textContent = s.sessions;
 
   setState($('motion'), s.motion ? 'active' : null, s.motion ? 'Motion detected' : 'No motion');

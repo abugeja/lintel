@@ -47,6 +47,16 @@ first-contact issues and what they mean:
 Remote viewing (WebRTC through Apple's relay) is implemented and loopback-tested
 but untested against the relay: try it on mobile data and send the `webrtc:` log lines.
 
+### Remote viewing and audio
+
+- Away from home (turn Wi-Fi off), open the camera. Lintel logs
+  `webrtc: ... streaming 2 layer(s)`; on a weak signal the relay should fall back
+  to the 640x360 layer.
+- Audio is off by default: the P1468-LE has no built-in microphone. To try it,
+  connect a microphone, enable audio on the camera (**System > Audio**), then set
+  `"audio": true` (or the ACAP's **Audio** parameter to `yes`). Talkback is not
+  supported on this camera (it has no audio output).
+
 ## 2. Install on the camera (ACAP)
 
 ```sh

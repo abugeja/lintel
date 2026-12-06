@@ -5,7 +5,11 @@
 // the hub solicits an offer, the accessory answers with an SDP offer and its
 // SFrame sender key, the hub provides an answer, ICE/DTLS connect, then each
 // access unit is SFrame-protected and sent with the generic SFrame RTP
-// packetisation on an H.265 m-line.
+// packetisation.
+//
+// Each video layer is its own send-only m-line with a single simulcast rid,
+// so the relay can forward the small layer on slow links (mobile data) and
+// the large one elsewhere. The camera encodes every layer itself.
 package webrtc
 
 import (
@@ -35,17 +39,32 @@ const (
 	maxSessions            = 6 // the guide's minimum
 )
 
-// Source opens a camera stream for a tier.
+// Source provides camera media.
 type Source interface {
 	Stream(ctx context.Context, t axis.Tier, fn func(axis.AccessUnit)) error
+	StreamAudio(ctx context.Context, fn func(axis.AudioPacket)) error
+}
+
+// Layer is one video layer offered for remote viewing.
+type Layer struct {
+	RID     string
+	Tier    axis.Tier
+	MaxKbps int
+}
+
+// Options configure remote viewing.
+type Options struct {
+	// Layers, largest first. Apple's relay picks one per viewer.
+	Layers []Layer
+	// Audio sends the camera's microphone (it must be enabled on the camera).
+	Audio bool
 }
 
 // Server implements securevideo.WebRTCDelegate.
 type Server struct {
-	src     Source
-	tier    axis.Tier
-	maxKbps int
-	Logf    func(format string, args ...any)
+	src  Source
+	opts Options
+	Logf func(format string, args ...any)
 
 	mu       sync.Mutex
 	sessions map[securevideo.UUID]*session
@@ -53,35 +72,31 @@ type Server struct {
 	api      *pion.API
 }
 
+type layer struct {
+	Layer
+	track  *pion.TrackLocalStaticRTP
+	sender *pion.RTPSender
+	mid    string
+	ssrc   uint32
+}
+
 type session struct {
 	id      securevideo.UUID
 	pc      *pion.PeerConnection
-	video   *pion.TrackLocalStaticRTP
+	layers  []*layer
 	audio   *pion.TrackLocalStaticRTP
-	ssrc    uint32
+	audioS  uint32
 	key     []byte
 	cancel  context.CancelFunc
 	timer   *time.Timer
 	started bool
-	sender  *pion.RTPSender
 }
 
-// simulcastIDs returns the negotiated MID and RID header extension ids (0 if
-// the remote did not accept them).
-func (ss *session) simulcastIDs() (midID, ridID uint8) {
-	for _, e := range ss.sender.GetParameters().HeaderExtensions {
-		switch e.URI {
-		case sdp.SDESMidURI:
-			midID = uint8(e.ID)
-		case sdp.SDESRTPStreamIDURI:
-			ridID = uint8(e.ID)
-		}
+// New returns a remote viewing server.
+func New(src Source, opts Options) (*Server, error) {
+	if len(opts.Layers) == 0 {
+		return nil, errors.New("webrtc: no layers")
 	}
-	return
-}
-
-// New returns a server streaming tier (the 1080p tier; remote links are slow).
-func New(src Source, tier axis.Tier, maxKbps int) (*Server, error) {
 	m := &pion.MediaEngine{}
 	fb := []pion.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "ccm", Parameter: "fir"}}
 	if err := m.RegisterCodec(pion.RTPCodecParameters{
@@ -102,8 +117,8 @@ func New(src Source, tier axis.Tier, maxKbps int) (*Server, error) {
 	}, pion.RTPCodecTypeAudio); err != nil {
 		return nil, err
 	}
-	// Simulcast with a single rid, as Apple's relay expects: pion then signals
-	// a=rid/a=simulcast itself and stamps every packet with MID and RID.
+	// MID and RID let the relay map each SSRC to its layer. pion does not
+	// stamp them for single-rid senders, so Lintel does (see run).
 	for _, uri := range []string{sdp.SDESMidURI, sdp.SDESRTPStreamIDURI} {
 		if err := m.RegisterHeaderExtension(pion.RTPHeaderExtensionCapability{URI: uri}, pion.RTPCodecTypeVideo); err != nil {
 			return nil, err
@@ -116,7 +131,7 @@ func New(src Source, tier axis.Tier, maxKbps int) (*Server, error) {
 	se := pion.SettingEngine{}
 	se.SetNetworkTypes([]pion.NetworkType{pion.NetworkTypeUDP4})
 	return &Server{
-		src: src, tier: tier, maxKbps: maxKbps,
+		src: src, opts: opts,
 		sessions: map[securevideo.UUID]*session{},
 		api:      pion.NewAPI(pion.WithMediaEngine(m), pion.WithInterceptorRegistry(reg), pion.WithSettingEngine(se)),
 	}, nil
@@ -147,45 +162,55 @@ func (s *Server) reportLocked() {
 	}
 }
 
+func ssrcOf(snd *pion.RTPSender) uint32 {
+	if enc := snd.GetParameters().Encodings; len(enc) > 0 {
+		return uint32(enc[0].SSRC)
+	}
+	return 0
+}
+
 // SolicitOffer implements securevideo.WebRTCDelegate.
 func (s *Server) SolicitOffer(id securevideo.UUID, useSFrame bool) (securevideo.Offer, error) {
 	s.mu.Lock()
-	if len(s.sessions) >= maxSessions {
-		s.mu.Unlock()
+	full := len(s.sessions) >= maxSessions
+	s.mu.Unlock()
+	if full {
 		return securevideo.Offer{}, errors.New("webrtc: session limit")
 	}
-	s.mu.Unlock()
 
 	pc, err := s.api.NewPeerConnection(pion.Configuration{})
 	if err != nil {
 		return securevideo.Offer{}, err
 	}
-	video, err := pion.NewTrackLocalStaticRTP(pion.RTPCodecCapability{MimeType: pion.MimeTypeH265, ClockRate: 90000}, "video", "lintel",
-		pion.WithRTPStreamID("1"))
-	if err != nil {
+	fail := func(err error) (securevideo.Offer, error) {
 		_ = pc.Close()
 		return securevideo.Offer{}, err
+	}
+
+	ss := &session{id: id, pc: pc}
+	for _, l := range s.opts.Layers {
+		track, err := pion.NewTrackLocalStaticRTP(pion.RTPCodecCapability{MimeType: pion.MimeTypeH265, ClockRate: 90000},
+			"video"+l.RID, "lintel", pion.WithRTPStreamID(l.RID))
+		if err != nil {
+			return fail(err)
+		}
+		tr, err := pc.AddTransceiverFromTrack(track, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionSendonly})
+		if err != nil {
+			return fail(err)
+		}
+		go drainRTCP(tr.Sender())
+		ss.layers = append(ss.layers, &layer{Layer: l, track: track, sender: tr.Sender(), ssrc: ssrcOf(tr.Sender())})
 	}
 	audio, err := pion.NewTrackLocalStaticRTP(pion.RTPCodecCapability{MimeType: pion.MimeTypeOpus, ClockRate: 48000, Channels: 2}, "audio", "lintel")
 	if err != nil {
-		_ = pc.Close()
-		return securevideo.Offer{}, err
+		return fail(err)
 	}
-	vt, err := pc.AddTransceiverFromTrack(video, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionSendonly})
+	at, err := pc.AddTransceiverFromTrack(audio, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionSendonly})
 	if err != nil {
-		_ = pc.Close()
-		return securevideo.Offer{}, err
+		return fail(err)
 	}
-	if _, err := pc.AddTransceiverFromTrack(audio, pion.RTPTransceiverInit{Direction: pion.RTPTransceiverDirectionSendonly}); err != nil {
-		_ = pc.Close()
-		return securevideo.Offer{}, err
-	}
-	go drainRTCP(vt.Sender())
-
-	ss := &session{id: id, pc: pc, video: video, audio: audio, sender: vt.Sender()}
-	if enc := vt.Sender().GetParameters().Encodings; len(enc) > 0 {
-		ss.ssrc = uint32(enc[0].SSRC)
-	}
+	go drainRTCP(at.Sender())
+	ss.audio, ss.audioS = audio, ssrcOf(at.Sender())
 	if useSFrame {
 		ss.key = sframe.NewSenderKey()
 	}
@@ -202,17 +227,23 @@ func (s *Server) SolicitOffer(id securevideo.UUID, useSFrame bool) (securevideo.
 
 	offer, err := pc.CreateOffer(nil)
 	if err != nil {
-		_ = pc.Close()
-		return securevideo.Offer{}, err
+		return fail(err)
 	}
 	gathered := pion.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(offer); err != nil {
-		_ = pc.Close()
-		return securevideo.Offer{}, err
+		return fail(err)
 	}
 	select {
 	case <-gathered:
 	case <-time.After(3 * time.Second):
+	}
+	// mids are assigned by SetLocalDescription.
+	for _, tr := range pc.GetTransceivers() {
+		for _, l := range ss.layers {
+			if tr.Sender() == l.sender {
+				l.mid = tr.Mid()
+			}
+		}
 	}
 
 	s.mu.Lock()
@@ -228,11 +259,15 @@ func (s *Server) SolicitOffer(id securevideo.UUID, useSFrame bool) (securevideo.
 	})
 	s.mu.Unlock()
 
-	out := securevideo.Offer{SDP: addVideoLayer(pc.LocalDescription().SDP, vt.Mid(), s.tier, s.maxKbps)}
+	out := securevideo.Offer{SDP: addLayers(pc.LocalDescription().SDP, ss.layers)}
 	if ss.key != nil {
 		out.SFrame = &securevideo.SFrameKey{Key: ss.key, KID: senderKID}
 	}
-	s.logf("webrtc: %s offer ready (ssrc %d, sframe %v)", short(id), ss.ssrc, ss.key != nil)
+	var desc []string
+	for _, l := range ss.layers {
+		desc = append(desc, fmt.Sprintf("rid %s %dx%d ssrc %d", l.RID, l.Tier.Width, l.Tier.Height, l.ssrc))
+	}
+	s.logf("webrtc: %s offer ready (%s; sframe %v)", short(id), strings.Join(desc, ", "), ss.key != nil)
 	return out, nil
 }
 
@@ -246,12 +281,12 @@ func drainRTCP(sender *pion.RTPSender) {
 }
 
 // ProvideAnswer implements securevideo.WebRTCDelegate.
-func (s *Server) ProvideAnswer(id securevideo.UUID, sdp string, candidates []securevideo.Candidate) error {
+func (s *Server) ProvideAnswer(id securevideo.UUID, sdpText string, candidates []securevideo.Candidate) error {
 	ss := s.get(id)
 	if ss == nil {
 		return errors.New("webrtc: unknown session")
 	}
-	if err := ss.pc.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: sdp}); err != nil {
+	if err := ss.pc.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: sdpText}); err != nil {
 		return err
 	}
 	for _, c := range candidates {
@@ -268,12 +303,12 @@ func (s *Server) ProvideAnswer(id securevideo.UUID, sdp string, candidates []sec
 }
 
 // Reoffer implements securevideo.WebRTCDelegate.
-func (s *Server) Reoffer(id securevideo.UUID, sdp string, _ bool) (string, *securevideo.SFrameKey, error) {
+func (s *Server) Reoffer(id securevideo.UUID, sdpText string, _ bool) (string, *securevideo.SFrameKey, error) {
 	ss := s.get(id)
 	if ss == nil {
 		return "", nil, errors.New("webrtc: unknown session")
 	}
-	if err := ss.pc.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: sdp}); err != nil {
+	if err := ss.pc.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: sdpText}); err != nil {
 		return "", nil, err
 	}
 	ans, err := ss.pc.CreateAnswer(nil)
@@ -295,8 +330,9 @@ func (s *Server) Reoffer(id securevideo.UUID, sdp string, _ bool) (string, *secu
 	return ss.pc.LocalDescription().SDP, key, nil
 }
 
-// UpdateSession implements securevideo.WebRTCDelegate. The keys are for
-// talkback audio, which Lintel does not play (the camera has no speaker).
+// UpdateSession implements securevideo.WebRTCDelegate. The keys protect
+// talkback audio from the viewer; Lintel does not play talkback, so they are
+// acknowledged and ignored.
 func (s *Server) UpdateSession(id securevideo.UUID, _ []securevideo.SFrameKey, _ []uint64) error {
 	if s.get(id) == nil {
 		return errors.New("webrtc: unknown session")
@@ -357,79 +393,135 @@ func (s *Server) start(ss *session) {
 	s.reportLocked()
 	s.mu.Unlock()
 
-	var protect func([]byte) []byte
-	if ss.key != nil {
-		snd, err := sframe.NewSender(ss.key, senderKID, ss.ssrc, sframe.AES256CTRHMACSHA512_80)
+	for _, l := range ss.layers {
+		protect, err := s.protector(ss, l.ssrc, sframe.AES256CTRHMACSHA512_80)
 		if err != nil {
 			s.logf("webrtc: %s sframe: %v", short(ss.id), err)
 			_ = s.End(ss.id)
 			return
 		}
-		protect = snd.Protect
-	} else {
-		protect = func(b []byte) []byte { return b }
+		go s.runVideo(ctx, ss, l, protect)
 	}
+	if s.opts.Audio {
+		protect, err := s.protector(ss, ss.audioS, sframe.AES256CTRHMACSHA512_32)
+		if err == nil {
+			go s.runAudio(ctx, ss, protect)
+		}
+	}
+	s.logf("webrtc: %s streaming %d layer(s), audio %v", short(ss.id), len(ss.layers), s.opts.Audio)
+}
 
-	midID, ridID := ss.simulcastIDs()
-	mid := ""
-	for _, tr := range ss.pc.GetTransceivers() {
-		if tr.Sender() == ss.sender {
-			mid = tr.Mid()
+func (s *Server) protector(ss *session, ssrc uint32, suite sframe.Suite) (func([]byte) []byte, error) {
+	if ss.key == nil {
+		return func(b []byte) []byte { return b }, nil
+	}
+	snd, err := sframe.NewSender(ss.key, senderKID, ssrc, suite)
+	if err != nil {
+		return nil, err
+	}
+	return snd.Protect, nil
+}
+
+// simulcastIDs returns the negotiated MID and RID header extension ids (0 if
+// the remote did not accept them).
+func simulcastIDs(snd *pion.RTPSender) (midID, ridID uint8) {
+	for _, e := range snd.GetParameters().HeaderExtensions {
+		switch e.URI {
+		case sdp.SDESMidURI:
+			midID = uint8(e.ID)
+		case sdp.SDESRTPStreamIDURI:
+			ridID = uint8(e.ID)
 		}
 	}
-	go func() {
-		var seq uint16
-		var offset uint32
-		var have bool
-		var last uint32
+	return
+}
+
+// clock keeps RTP timestamps increasing across camera reconnects.
+type clock struct {
+	offset, last uint32
+	have         bool
+	step         uint32
+}
+
+func (c *clock) next(pts uint32) uint32 {
+	ts := pts + c.offset
+	if c.have && int32(ts-c.last) <= 0 {
+		c.offset += c.last - ts + c.step
+		ts = pts + c.offset
+	}
+	c.last, c.have = ts, true
+	return ts
+}
+
+func (s *Server) runVideo(ctx context.Context, ss *session, l *layer, protect func([]byte) []byte) {
+	midID, ridID := simulcastIDs(l.sender)
+	var seq uint16
+	clk := clock{step: 3600}
+	for ctx.Err() == nil {
 		gotKey := false
-		for ctx.Err() == nil {
-			err := s.src.Stream(ctx, s.tier, func(au axis.AccessUnit) {
-				if !gotKey {
-					if !isKeyframe(au.AVCC) {
-						return
-					}
-					gotKey = true
+		err := s.src.Stream(ctx, l.Tier, func(au axis.AccessUnit) {
+			if !gotKey {
+				if !isKeyframe(au.AVCC) {
+					return
 				}
-				ts := au.PTS + offset
-				if have && int32(ts-last) <= 0 { // camera restart: keep time moving forward
-					offset += last - ts + 3600
-					ts = au.PTS + offset
-				}
-				last, have = ts, true
-				payloads := sframe.Packetize(protect(au.AVCC), maxPayload)
-				for i, p := range payloads {
-					pkt := &rtp.Packet{Header: rtp.Header{
-						Version: 2, PayloadType: videoPT, SequenceNumber: seq,
-						Timestamp: ts, Marker: i == len(payloads)-1,
-					}, Payload: p}
-					// The offer signals simulcast rid 1: tag packets so the
-					// receiver can map the SSRC to the layer.
-					if midID != 0 && mid != "" {
-						_ = pkt.Header.SetExtension(midID, []byte(mid))
-					}
-					if ridID != 0 {
-						_ = pkt.Header.SetExtension(ridID, []byte("1"))
-					}
-					seq++
-					if err := ss.video.WriteRTP(pkt); err != nil {
-						return
-					}
-				}
-			})
-			if ctx.Err() != nil {
-				return
+				gotKey = true
 			}
-			s.logf("webrtc: %s camera stream: %v (retrying)", short(ss.id), err)
-			gotKey = false
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
+			ts := clk.next(au.PTS)
+			payloads := sframe.Packetize(protect(au.AVCC), maxPayload)
+			for i, p := range payloads {
+				pkt := &rtp.Packet{Header: rtp.Header{
+					Version: 2, PayloadType: videoPT, SequenceNumber: seq,
+					Timestamp: ts, Marker: i == len(payloads)-1,
+				}, Payload: p}
+				if midID != 0 && l.mid != "" {
+					_ = pkt.Header.SetExtension(midID, []byte(l.mid))
+				}
+				if ridID != 0 {
+					_ = pkt.Header.SetExtension(ridID, []byte(l.RID))
+				}
+				seq++
+				if err := l.track.WriteRTP(pkt); err != nil {
+					return
+				}
 			}
+		})
+		if ctx.Err() != nil {
+			return
 		}
-	}()
-	s.logf("webrtc: %s streaming %dx%d", short(ss.id), s.tier.Width, s.tier.Height)
+		s.logf("webrtc: %s layer %s: %v (retrying)", short(ss.id), l.RID, err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func (s *Server) runAudio(ctx context.Context, ss *session, protect func([]byte) []byte) {
+	var seq uint16
+	clk := clock{step: 960}
+	for ctx.Err() == nil {
+		err := s.src.StreamAudio(ctx, func(p axis.AudioPacket) {
+			for _, payload := range sframe.Packetize(protect(p.Payload), maxPayload) {
+				pkt := &rtp.Packet{Header: rtp.Header{
+					Version: 2, PayloadType: audioPT, SequenceNumber: seq, Timestamp: clk.next(p.PTS),
+				}, Payload: payload}
+				seq++
+				if err := ss.audio.WriteRTP(pkt); err != nil {
+					return
+				}
+			}
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		s.logf("webrtc: %s audio: %v (retrying in 10 s)", short(ss.id), err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Second):
+		}
+	}
 }
 
 func isKeyframe(avcc []byte) bool {
@@ -446,41 +538,47 @@ func isKeyframe(avcc []byte) bool {
 
 func short(id securevideo.UUID) string { return id.String()[:8] }
 
-// addVideoLayer adds the bandwidth lines and the rid restrictions (size,
-// frame rate, bitrate) that camera.ui sends on the video m-section.
-func addVideoLayer(sdpText, mid string, t axis.Tier, maxKbps int) string {
+// addLayers adds, per video m-section, the bandwidth lines and the
+// rid/simulcast description of its layer (as camera.ui sends them).
+func addLayers(sdpText string, layers []*layer) string {
+	byMid := map[string]*layer{}
+	for _, l := range layers {
+		byMid[l.mid] = l
+	}
 	lines := strings.Split(strings.TrimRight(sdpText, "\r\n"), "\r\n")
 	var out []string
-	inVideo, hasRID := false, false
-	closeVideo := func() {
-		// pion signals a single rid only through the header extensions, so
-		// add the rid and simulcast lines the extensions belong to.
-		if inVideo && !hasRID {
-			out = append(out,
-				fmt.Sprintf("a=rid:1 send max-width=%d;max-height=%d;max-fps=%d;max-br=%d", t.Width, t.Height, t.FPS, maxKbps*1000),
-				"a=simulcast:send 1")
+	var cur *layer
+	hasRID := false
+	closeSection := func() {
+		if cur != nil && !hasRID {
+			out = append(out, ridLine(cur), "a=simulcast:send "+cur.RID)
 		}
 	}
 	for i, l := range lines {
 		if strings.HasPrefix(l, "m=") {
-			closeVideo()
-			hasRID = false
-			inVideo = false
-			for j := i + 1; j < len(lines) && !strings.HasPrefix(lines[j], "m="); j++ {
-				if lines[j] == "a=mid:"+mid && strings.HasPrefix(l, "m=video") {
-					inVideo = true
+			closeSection()
+			cur, hasRID = nil, false
+			if strings.HasPrefix(l, "m=video") {
+				for j := i + 1; j < len(lines) && !strings.HasPrefix(lines[j], "m="); j++ {
+					if mid, ok := strings.CutPrefix(lines[j], "a=mid:"); ok {
+						cur = byMid[mid]
+					}
 				}
 			}
 		}
-		if inVideo && strings.HasPrefix(l, "a=rid:1 send") {
-			l = fmt.Sprintf("a=rid:1 send max-width=%d;max-height=%d;max-fps=%d;max-br=%d", t.Width, t.Height, t.FPS, maxKbps*1000)
-			hasRID = true
+		if cur != nil && strings.HasPrefix(l, "a=rid:"+cur.RID+" send") {
+			l, hasRID = ridLine(cur), true
 		}
 		out = append(out, l)
-		if inVideo && strings.HasPrefix(l, "c=") {
-			out = append(out, fmt.Sprintf("b=AS:%d", maxKbps), fmt.Sprintf("b=TIAS:%d", maxKbps*1000))
+		if cur != nil && strings.HasPrefix(l, "c=") {
+			out = append(out, fmt.Sprintf("b=AS:%d", cur.MaxKbps), fmt.Sprintf("b=TIAS:%d", cur.MaxKbps*1000))
 		}
 	}
-	closeVideo()
+	closeSection()
 	return strings.Join(out, "\r\n") + "\r\n"
+}
+
+func ridLine(l *layer) string {
+	return fmt.Sprintf("a=rid:%s send max-width=%d;max-height=%d;max-fps=%d;max-br=%d",
+		l.RID, l.Tier.Width, l.Tier.Height, l.Tier.FPS, l.MaxKbps*1000)
 }

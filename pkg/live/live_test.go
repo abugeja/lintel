@@ -17,6 +17,14 @@ import (
 
 type fakeSource struct{ frames [][]byte }
 
+func (f fakeSource) StreamAudio(ctx context.Context, fn func(axis.AudioPacket)) error {
+	for i := 0; ctx.Err() == nil; i++ {
+		fn(axis.AudioPacket{Payload: []byte{0x78, byte(i)}, PTS: uint32(i * 960)})
+		time.Sleep(20 * time.Millisecond)
+	}
+	return ctx.Err()
+}
+
 func (f fakeSource) Stream(ctx context.Context, _ axis.Tier, fn func(axis.AccessUnit)) error {
 	for i := 0; ctx.Err() == nil; i++ {
 		fn(axis.AccessUnit{AVCC: f.frames[i%len(f.frames)], PTS: uint32(i * 3600)})
@@ -36,6 +44,7 @@ func TestLiveSRTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	srv.Audio = true
 
 	// The "controller": a UDP socket with its own SRTP keys.
 	ctl, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -58,7 +67,8 @@ func TestLiveSRTP(t *testing.T) {
 	if resp.Address != "127.0.0.1" || resp.VideoPort == 0 || len(resp.Video.MasterKey) != 16 {
 		t.Fatalf("bad response %+v", resp)
 	}
-	if err := srv.Start(securevideo.StreamingControl{Session: sid, Command: securevideo.CommandStart, VideoTier: 4, VideoSSRC: 1234}); err != nil {
+	if err := srv.Start(securevideo.StreamingControl{Session: sid, Command: securevideo.CommandStart, VideoTier: 4, VideoSSRC: 1234,
+		HasAudio: true, AudioTier: 1, AudioSSRC: 5678}); err != nil {
 		t.Fatal(err)
 	}
 	if srv.Active() != 1 {
@@ -70,13 +80,29 @@ func TestLiveSRTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	adec, err := pionsrtp.CreateContext(resp.Audio.MasterKey, resp.Audio.MasterSalt, pionsrtp.ProtectionProfileAes128CmHmacSha1_80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio := 0
 	buf := make([]byte, 2048)
 	var fu, single int
 	_ = ctl.SetReadDeadline(time.Now().Add(3 * time.Second))
-	for fu == 0 || single == 0 {
+	for fu == 0 || single == 0 || audio == 0 {
 		n, err := ctl.Read(buf)
 		if err != nil {
 			t.Fatalf("read (fu=%d single=%d): %v", fu, single, err)
+		}
+		if buf[1]&0x7F == 110 {
+			var h rtp.Header
+			plain, err := adec.DecryptRTP(nil, buf[:n], &h)
+			if err != nil || h.SSRC != resp.AudioSSRC {
+				t.Fatalf("audio decrypt: %v ssrc %d", err, h.SSRC)
+			}
+			if plain[h.MarshalSize()] == 0x78 {
+				audio++
+			}
+			continue
 		}
 		if buf[1]&0x7F != 99 { // skip RTCP
 			continue

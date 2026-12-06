@@ -36,6 +36,7 @@ type Status struct {
 	Sessions      int        `json:"sessions"`
 	Viewers       int        `json:"viewers"`
 	Remote        int        `json:"remote"`
+	Audio         bool       `json:"audio"`
 	StreamOK      bool       `json:"stream_ok"`
 	StreamErr     string     `json:"stream_err,omitempty"`
 	LastFrame     string     `json:"last_frame,omitempty"`

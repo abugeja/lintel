@@ -116,12 +116,20 @@ func run(ctx context.Context, cfg *Config) error {
 		return err
 	}
 	a.live.Logf = log.Printf
+	a.live.Audio = cfg.Audio
 
 	a.rec = recorder.New(12*time.Second, 3840, 2160)
 	a.rec.Logf = log.Printf
 
-	// Remote viewing uses the 1080p tier: Apple caps remote links around 2 Mbps.
-	a.rtc, err = webrtc.New(a.cam, camTiers[tierMedium], 1800)
+	// Remote viewing: 1080p, plus a small layer Apple's relay can switch to on
+	// slow links such as mobile data. Both are encoded by the camera.
+	a.rtc, err = webrtc.New(a.cam, webrtc.Options{
+		Layers: []webrtc.Layer{
+			{RID: "1", Tier: camTiers[tierMedium], MaxKbps: 1800},
+			{RID: "2", Tier: camTiers[tierLow], MaxKbps: 190},
+		},
+		Audio: cfg.Audio,
+	})
 	if err != nil {
 		return err
 	}
@@ -321,6 +329,7 @@ func (a *app) Status() web.Status {
 		Sessions:   a.hap.Sessions(),
 		Viewers:    a.live.Active(),
 		Remote:     a.rtc.Active(),
+		Audio:      a.cfg.Audio,
 		StreamOK:   a.streamOK,
 		StreamErr:  a.streamErr,
 		Motion:     a.motion,
