@@ -425,6 +425,25 @@ func (c *Controller) updateCertStatus() {
 	}
 }
 
+// Credentials returns a copy of what the hub provisioned.
+func (c *Controller) Credentials() Credentials {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cr := c.st.Creds
+	cr.PublishingCAs = append([][]byte(nil), cr.PublishingCAs...)
+	return cr
+}
+
+// NextUploadSession returns the next clip folder number. It rises for the
+// life of the camera, through re-provisioning and re-pairing, as Apple asks.
+func (c *Controller) NextUploadSession() (uint64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.st.Creds.SessionCounter++
+	c.saveLocked()
+	return c.st.Creds.SessionCounter, nil
+}
+
 // CameraKey returns the current Camera Key and its number.
 func (c *Controller) CameraKey() (key []byte, number uint64, err error) {
 	c.mu.Lock()

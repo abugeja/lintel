@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/abugeja/lintel/pkg/axis"
+	"github.com/abugeja/lintel/pkg/cmaf"
 	"github.com/abugeja/lintel/pkg/hapsrv"
 	"github.com/abugeja/lintel/pkg/hds"
 	"github.com/abugeja/lintel/pkg/live"
@@ -142,6 +144,28 @@ func run(ctx context.Context, cfg *Config) error {
 
 	data := &hds.Server{Logf: log.Printf}
 	sensor := securevideo.NameUUID("lintel-sensor:" + cfg.Camera.Serial)
+	// iOS 27: the camera uploads its own clips to the publishing point the
+	// hub provisioned, following the hub's upload commands.
+	up := cmaf.New(cmaf.Config{
+		Credentials: func() (cmaf.Credentials, error) {
+			cr := a.sv.Credentials()
+			if !cr.Provisioned() || cr.PrivateKeyPEM == "" {
+				return cmaf.Credentials{}, errors.New("the home hub hasn't provisioned this camera for recording yet")
+			}
+			key, n, err := a.sv.CameraKey()
+			if err != nil {
+				return cmaf.Credentials{}, err
+			}
+			return cmaf.Credentials{Certificate: cr.Certificate, CA: cr.CA, PrivateKeyPEM: cr.PrivateKeyPEM,
+				PublishingURL: cr.PublishingURL, PublishingCAs: cr.PublishingCAs, CameraKey: key, KeyNumber: n}, nil
+		},
+		NextSession: func() (uint64, error) { return a.sv.NextUploadSession() },
+		UserAgent:   userAgent(cfg),
+		Track:       "high", Width: 3840, Height: 2160, PeakKbps: 5000, AvgKbps: 4500,
+		SensorUUID: sensor.String(),
+		Logf:       log.Printf,
+	})
+
 	a.sv, err = securevideo.New(securevideo.Config{
 		Name: cfg.Name, Manufacturer: "Axis Communications", Model: cfg.Camera.Model,
 		Serial: cfg.Camera.Serial, Firmware: cfg.Camera.Firmware,
@@ -159,6 +183,24 @@ func run(ctx context.Context, cfg *Config) error {
 			AudioCodec:  securevideo.AudioAACLC, AudioRates: []uint8{securevideo.Rate32k}, AudioChannels: 1,
 		},
 		HDS: data, Live: a.live, Recorder: a.rec, WebRTC: a.rtc,
+		OnUpload: func(u securevideo.UploadCommand) {
+			switch u.Command {
+			case securevideo.UploadStart:
+				up.Start(u.Session, u.Start)
+			case securevideo.UploadStop:
+				up.Stop(u.Session, u.Stop)
+			case securevideo.UploadStartAndStop:
+				up.Start(u.Session, u.Start)
+				up.Stop(u.Session, u.Stop)
+			}
+		},
+		OnRecordingStream: func(st *hds.SendStream) {
+			st.Tap = up.Tap(st.ID())
+			go func() {
+				<-st.Done()
+				up.StreamDone(st.ID())
+			}()
+		},
 		Snapshot:  a.snapshot,
 		StatePath: filepath.Join(cfg.StateDir, "securevideo.json"),
 		Logf:      log.Printf,
@@ -458,4 +500,24 @@ func (a *app) Snapshot() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return a.cam.Snapshot(ctx, 640, 360)
+}
+
+// userAgent is the form Apple's upload service requires:
+// "HKSV/3.0 <software> (<vendor>; <model>; <firmware>)", with no colon,
+// semicolon or parenthesis inside the fields.
+func userAgent(cfg *Config) string {
+	clean := func(s string) string {
+		s = strings.Map(func(r rune) rune {
+			if r < 0x20 || r > 0x7e || strings.ContainsRune(":;()", r) {
+				return ' '
+			}
+			return r
+		}, s)
+		if s = strings.TrimSpace(s); s == "" {
+			return "Unknown"
+		}
+		return s
+	}
+	return fmt.Sprintf("HKSV/3.0 Lintel-%s (Axis Communications; %s; %s)",
+		clean(version), clean(cfg.Camera.Model), clean(cfg.Camera.Firmware))
 }

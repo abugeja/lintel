@@ -54,6 +54,9 @@ type Config struct {
 	// commands for recordings it pulled (iOS 27: the camera uploads clips).
 	OnActivity func(ActivityCommand)
 	OnUpload   func(UploadCommand)
+	// OnRecordingStream sees each recording stream a hub opens, before the
+	// first byte is written (to tap it for the clip upload).
+	OnRecordingStream func(st *hds.SendStream)
 
 	// StatePath keeps what the home hub configured (selected recording
 	// configuration, switches, zones) across restarts.
@@ -517,6 +520,9 @@ func (c *Controller) onOpen(req *hds.OpenRequest) {
 		c.mu.Lock()
 		c.recording = st
 		c.mu.Unlock()
+		if c.cfg.OnRecordingStream != nil {
+			c.cfg.OnRecordingStream(st)
+		}
 		c.logf("securevideo: recording stream %d opened (%s)", st.ID(), req.Reason)
 		go func() {
 			c.cfg.Recorder.Record(st, c.recordingFormat())

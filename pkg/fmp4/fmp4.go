@@ -208,8 +208,8 @@ func Fragment(seq uint32, baseTime uint64, wall time.Time, samples []Sample) ([]
 	}
 	var x box
 
-	o := x.full("prft", 1, 0)
-	x.u32(1) // reference track id
+	o := x.full("prft", 1, 24) // flags as HAP-NodeJS writes them
+	x.u32(1)                   // reference track id
 	x.u64(ntp(wall))
 	x.u64(baseTime)
 	x.end(o)

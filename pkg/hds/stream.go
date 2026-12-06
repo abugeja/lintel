@@ -62,6 +62,10 @@ type SendStream struct {
 	reason   int  // close reason once done, -1 while open
 	done     chan struct{}
 	timer    *time.Timer
+
+	// Tap, if set before the first write, sees every init segment (init
+	// true) and fragment sent on the stream, e.g. to upload the clip.
+	Tap func(init bool, b []byte)
 }
 
 // ID is the controller-assigned stream id.
@@ -89,6 +93,9 @@ func (s *SendStream) WriteInit(b []byte) error {
 	}
 	s.sentInit = true
 	s.mu.Unlock()
+	if s.Tap != nil {
+		s.Tap(true, b)
+	}
 	return s.write("mediaInitialization", b, false)
 }
 
@@ -100,6 +107,9 @@ func (s *SendStream) WriteFragment(b []byte, last bool) error {
 	s.mu.Unlock()
 	if !ok {
 		return errorf("fragment before init")
+	}
+	if s.Tap != nil {
+		s.Tap(false, b)
 	}
 	return s.write("mediaFragment", b, last)
 }
