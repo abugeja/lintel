@@ -69,7 +69,9 @@ Earlier exploration, kept for reference:
 
 ## Phase 3: onto the camera
 
-- [ ] Cross-compile a static `linux/arm64` binary.
+- [x] Running on the P1468-LE: pairing, recording, HDS snapshot and live view pass a
+      simulated hub on the device ([lab notes](lab/2026-12-07-on-camera.md)).
+- [x] Cross-compile a static `linux/arm64` binary.
 - [ ] Package a native ACAP (`.eap`) with the ACAP Native SDK: non-root dynamic user,
       loopback RTSP through a dedicated VAPIX service account.
 - [ ] mDNS: coexist with the camera's own Bonjour responder.

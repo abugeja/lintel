@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,9 +28,15 @@ type Camera struct {
 	Host     string // "192.168.1.151", or 127.0.0.12 (VAPIX) when running on the camera
 	User     string
 	Password string
-	// RTSPHosts are tried in order for media when set (on the camera the
-	// RTSP server may only answer on 127.0.0.1); the first that works sticks.
+	// RTSPHosts are tried in order for media when set; the first that works
+	// sticks. An entry "ws://host" tunnels RTSP over the camera's
+	// /rtsp-over-websocket endpoint, which goes through the web server (on
+	// the camera itself that is the only place the VAPIX service account is
+	// valid); a plain host uses RTSP over TCP.
 	RTSPHosts []string
+	// Basic uses HTTP Basic instead of Digest auth (the on-camera service
+	// account on 127.0.0.12 expects Basic).
+	Basic bool
 
 	mu       sync.Mutex
 	rtspHost string
@@ -92,29 +99,9 @@ type AccessUnit struct {
 // Stream plays a tier until ctx ends or the connection fails, calling fn for
 // every access unit. It returns the error that ended the stream.
 func (c *Camera) Stream(ctx context.Context, t Tier, fn func(AccessUnit)) error {
-	var client *rtsp.Conn
-	var lastErr error
-	for _, host := range c.mediaHosts() {
-		cl := rtsp.NewClient(c.urlFor(host, t))
-		cl.Transport = "tcp"
-		cl.Timeout = 10 * time.Second
-		if err := cl.Dial(); err != nil {
-			lastErr = fmt.Errorf("axis: dial %s: %w", host, err)
-			continue
-		}
-		if err := cl.Describe(); err != nil {
-			_ = cl.Close()
-			lastErr = fmt.Errorf("axis: describe %s: %w", host, err)
-			continue
-		}
-		client = cl
-		c.mu.Lock()
-		c.rtspHost = host
-		c.mu.Unlock()
-		break
-	}
-	if client == nil {
-		return lastErr
+	client, err := c.dial(func(host string) string { return c.urlFor(host, t) })
+	if err != nil {
+		return err
 	}
 	defer client.Close()
 
@@ -193,10 +180,21 @@ func (c *Camera) Snapshot(ctx context.Context, width, height int) ([]byte, error
 }
 
 func (c *Camera) client() *http.Client {
+	if c.Basic {
+		return &http.Client{Timeout: 15 * time.Second, Transport: basicTransport{c.User, c.Password}}
+	}
 	return &http.Client{
 		Timeout:   15 * time.Second,
 		Transport: &digest.Transport{Username: c.User, Password: c.Password},
 	}
+}
+
+type basicTransport struct{ user, pass string }
+
+func (b basicTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.SetBasicAuth(b.user, b.pass)
+	return (&http.Transport{Proxy: nil}).RoundTrip(r)
 }
 
 // AudioPacket is one Opus packet from the camera's microphone.
@@ -222,26 +220,9 @@ func (c *Camera) AudioURL(host string) string {
 // StreamAudio plays the camera's microphone until ctx ends or the stream
 // fails. Audio must be enabled on the camera (System > Audio).
 func (c *Camera) StreamAudio(ctx context.Context, fn func(AudioPacket)) error {
-	var client *rtsp.Conn
-	var lastErr error
-	for _, host := range c.mediaHosts() {
-		cl := rtsp.NewClient(c.AudioURL(host))
-		cl.Transport = "tcp"
-		cl.Timeout = 10 * time.Second
-		if err := cl.Dial(); err != nil {
-			lastErr = fmt.Errorf("axis: audio dial %s: %w", host, err)
-			continue
-		}
-		if err := cl.Describe(); err != nil {
-			_ = cl.Close()
-			lastErr = fmt.Errorf("axis: audio describe %s: %w", host, err)
-			continue
-		}
-		client = cl
-		break
-	}
-	if client == nil {
-		return lastErr
+	client, err := c.dial(c.AudioURL)
+	if err != nil {
+		return err
 	}
 	defer client.Close()
 
@@ -285,4 +266,34 @@ func (c *Camera) StreamAudio(ctx context.Context, fn func(AudioPacket)) error {
 		}
 		return err
 	}
+}
+
+// dial connects and describes a media URL on the first host that works.
+func (c *Camera) dial(urlFor func(host string) string) (*rtsp.Conn, error) {
+	var errs []error
+	for _, entry := range c.mediaHosts() {
+		host, ws := strings.CutPrefix(entry, "ws://")
+		cl := rtsp.NewClient(urlFor(host))
+		cl.Timeout = 10 * time.Second
+		if ws {
+			cl.Transport = (&url.URL{Scheme: "ws", User: url.UserPassword(c.User, c.Password),
+				Host: host, Path: "/rtsp-over-websocket"}).String()
+		} else {
+			cl.Transport = "tcp"
+		}
+		if err := cl.Dial(); err != nil {
+			errs = append(errs, fmt.Errorf("%s: dial: %w", entry, err))
+			continue
+		}
+		if err := cl.Describe(); err != nil {
+			_ = cl.Close()
+			errs = append(errs, fmt.Errorf("%s: describe: %w", entry, err))
+			continue
+		}
+		c.mu.Lock()
+		c.rtspHost = entry
+		c.mu.Unlock()
+		return cl, nil
+	}
+	return nil, fmt.Errorf("axis: %w", errors.Join(errs...))
 }

@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
@@ -97,7 +98,24 @@ func Handler(b Backend) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	return securityHeaders(mux)
+	return securityHeaders(stripProxyPrefix(mux))
+}
+
+// proxyPrefix is where the Axis web server mounts the app's reverse proxy
+// (manifest apiPath "ui"); it forwards the full path, prefix included.
+const proxyPrefix = "/local/lintel/ui"
+
+func stripProxyPrefix(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := strings.CutPrefix(r.URL.Path, proxyPrefix); ok {
+			r = r.Clone(r.Context())
+			if p == "" {
+				p = "/"
+			}
+			r.URL.Path, r.URL.RawPath = p, ""
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 func securityHeaders(h http.Handler) http.Handler {

@@ -126,6 +126,14 @@ func (c *Camera) events(ctx context.Context, topics []string, fn func(Event)) er
 
 // dialWS performs the WebSocket upgrade with HTTP digest authentication.
 func (c *Camera) dialWS(ctx context.Context, wsURL string) (*websocket.Conn, error) {
+	if c.Basic {
+		h := http.Header{}
+		req, _ := http.NewRequest(http.MethodGet, "http://x", nil)
+		req.SetBasicAuth(c.User, c.Password)
+		h.Set("Authorization", req.Header.Get("Authorization"))
+		conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsURL, h)
+		return conn, err
+	}
 	conn, res, err := websocket.DefaultDialer.DialContext(ctx, wsURL, nil)
 	if err == nil {
 		return conn, nil

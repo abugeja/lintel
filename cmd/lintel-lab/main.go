@@ -23,12 +23,17 @@ func main() {
 		events()
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "hub" {
+		hub()
+		return
+	}
 	if len(os.Args) < 2 || os.Args[1] != "capture" {
-		fmt.Fprintln(os.Stderr, "usage: lintel-lab capture|events [flags]")
+		fmt.Fprintln(os.Stderr, "usage: lintel-lab capture|events|hub [flags]")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet("capture", flag.ExitOnError)
 	host := fs.String("host", "192.168.1.151", "camera address")
+	ws := fs.Bool("ws", false, "tunnel RTSP over the camera's WebSocket endpoint")
 	user := fs.String("user", os.Getenv("CAM_USER"), "VAPIX user")
 	pass := fs.String("pass", os.Getenv("CAM_PASS"), "VAPIX password")
 	w := fs.Int("w", 3840, "width")
@@ -39,6 +44,9 @@ func main() {
 	_ = fs.Parse(os.Args[2:])
 
 	cam := &axis.Camera{Host: *host, User: *user, Password: *pass}
+	if *ws {
+		cam.RTSPHosts = []string{"ws://" + *host}
+	}
 	tier := axis.Tier{Width: *w, Height: *h, FPS: *fps, MaxKbps: 5000, GOP: *fps * 2}
 
 	var vps, sps, pps []byte

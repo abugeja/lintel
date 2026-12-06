@@ -26,7 +26,8 @@ type Config struct {
 
 	Camera struct {
 		Host      string   `json:"host"`
-		RTSPHosts []string `json:"rtsp_hosts,omitempty"` // optional media hosts to try in order
+		RTSPHosts []string `json:"rtsp_hosts,omitempty"` // optional media hosts to try in order ("ws://host" tunnels)
+		Basic     bool     `json:"basic,omitempty"`      // HTTP Basic instead of Digest
 		User      string   `json:"user"`
 		Password  string   `json:"password"`
 		Model     string   `json:"model"`
@@ -73,7 +74,8 @@ func acapConfig(ctx context.Context) (*Config, error) {
 		WebAddr:  "127.0.0.1:8090", // reached through the camera's reverse proxy
 	}
 	c.Camera.Host = acap.VAPIXHost
-	c.Camera.RTSPHosts = []string{acap.VAPIXHost, "127.0.0.1"}
+	c.Camera.RTSPHosts = []string{"ws://" + acap.VAPIXHost, acap.VAPIXHost, "127.0.0.1"}
+	c.Camera.Basic = true
 	c.Camera.User, c.Camera.Password = user, pass
 	if info, err := acap.Info(ctx, user, pass); err == nil {
 		c.Camera.Model, c.Camera.Serial, c.Camera.Firmware = info.Model, info.Serial, info.Firmware

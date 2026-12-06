@@ -94,7 +94,7 @@ type app struct {
 func run(ctx context.Context, cfg *Config) error {
 	a := &app{cfg: cfg, sources: map[string]bool{}, started: time.Now()}
 	a.cam = &axis.Camera{Host: cfg.Camera.Host, User: cfg.Camera.User, Password: cfg.Camera.Password,
-		RTSPHosts: cfg.Camera.RTSPHosts}
+		RTSPHosts: cfg.Camera.RTSPHosts, Basic: cfg.Camera.Basic}
 
 	fps := cfg.FPS
 	camTiers := map[uint32]axis.Tier{
