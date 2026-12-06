@@ -282,6 +282,7 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := s.store.pairing(id)
+	s.logf("session from %s (controller %s) opened", conn.RemoteAddr(), id)
 	hc, err := hap.NewConn(conn, rw, key, false)
 	if err != nil {
 		s.logf("session: %v", err)
@@ -303,8 +304,11 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 		sess.finish()
 	}()
 
-	if err := s.serveSession(sess); !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+	err = s.serveSession(sess)
+	if !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
 		s.logf("session %s: %v", conn.RemoteAddr(), err)
+	} else {
+		s.logf("session %s closed", conn.RemoteAddr())
 	}
 }
 

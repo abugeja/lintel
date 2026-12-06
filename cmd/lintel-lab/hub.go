@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"bytes"
 	"io"
 	"log"
 	"net"
@@ -150,6 +151,10 @@ func hub() {
 	res, err := c.Get("/accessories")
 	if err != nil {
 		log.Fatal(err)
+	}
+	if raw, err := io.ReadAll(res.Body); err == nil {
+		_ = os.WriteFile("accessories.json", raw, 0o644)
+		res.Body = io.NopCloser(bytes.NewReader(raw))
 	}
 	var db struct {
 		A []struct {

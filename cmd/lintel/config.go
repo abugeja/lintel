@@ -125,6 +125,7 @@ func acapConfig(ctx context.Context) (*Config, error) {
 		return acap.SetParam(c, group, user, pass, "MotionTopics", strings.Join(t, ","))
 	}
 	c.Audio = strings.EqualFold(p["Audio"], "yes")
+	c.Debug = strings.EqualFold(p["Debug"], "yes")
 	if v, err := strconv.Atoi(p["FPS"]); err == nil {
 		c.FPS = v
 	}
