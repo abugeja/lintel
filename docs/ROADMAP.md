@@ -34,7 +34,7 @@ Building blocks:
       recording management (selected configuration, active, audio).
 - [ ] `pkg/fmp4`: HEVC fragmented MP4 writer (`hvc1`, `prft` before each `moof`).
 - [ ] `pkg/rtp`: multi-tier SRTP sender for local live view.
-- [ ] `pkg/webrtc`: WebRTC + SFrame for remote live view.
+- [x] `pkg/webrtc` + `pkg/sframe`: WebRTC + SFrame remote view (loopback-tested; not yet through Apple's relay).
 - [ ] `pkg/axis`: VAPIX source (RTSP tiers, event stream, snapshots).
 - [ ] `cmd/lintel`: wire it together and run it on a test box.
 

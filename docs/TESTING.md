@@ -41,8 +41,8 @@ first-contact issues and what they mean:
 | Live view works, no recording | selected recording config, HDS connection or the clip format |
 | Recording opens then closes immediately | fragment format; note the close reason number |
 
-WebRTC (remote viewing away from home) is not implemented yet: away from home
-the camera will not stream. Local viewing and recording do not depend on it.
+Remote viewing (WebRTC through Apple's relay) is implemented and loopback-tested
+but untested against the relay: try it on mobile data and send the `webrtc:` log lines.
 
 ## 2. Install on the camera (ACAP)
 

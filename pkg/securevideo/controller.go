@@ -47,6 +47,7 @@ type Config struct {
 	HDS      *hds.Server
 	Live     LiveDelegate
 	Recorder RecordingDelegate
+	WebRTC   WebRTCDelegate // nil: remote viewing answers with an error
 	Snapshot func() ([]byte, error)
 
 	// StatePath keeps what the home hub configured (selected recording
@@ -318,18 +319,20 @@ func (c *Controller) build() {
 		ch("805B", hapsrv.FormatData, pr, sensorUUID),
 	}}
 
-	webrtc := &hapsrv.Service{Type: "8033", Chars: []*hapsrv.Characteristic{
+	activeSessions := ch("8057", hapsrv.FormatUint8, prev, uint64(0))
+	if cfg.WebRTC != nil {
+		cfg.WebRTC.OnSessions(func(n int) { activeSessions.Set(uint64(n), nil) })
+	}
+	webrtcChars := append([]*hapsrv.Characteristic{
 		ch("805B", hapsrv.FormatData, pr, sensorUUID),
 		c.bindBool("8041", rwtw, &c.st.WebRTCEnabled),
-		ch("8057", hapsrv.FormatUint8, prev, uint64(0)),
-		c.webrtcUnavailable("8053", 4),
-		c.webrtcUnavailable("8054", 2),
-		c.webrtcUnavailable("8058", 3),
-		c.webrtcUnavailable("805C", 2),
-		c.webrtcUnavailable("8056", 2),
+		activeSessions,
+	}, c.webrtcChars()...)
+	webrtcChars = append(webrtcChars,
 		ch("8059", hapsrv.FormatTLV8, prev, videoTiers),
 		ch("805A", hapsrv.FormatTLV8, prev, audioTiers),
-	}}
+	)
+	webrtc := &hapsrv.Service{Type: "8033", Chars: webrtcChars}
 
 	selected := ch("209", hapsrv.FormatTLV8, rwev, nil)
 	selected.OnRead = func(*hapsrv.Session) (any, error) {

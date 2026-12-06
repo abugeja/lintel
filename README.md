@@ -9,7 +9,7 @@ Secure Video recording, with no hub, NVR, bridge or Raspberry Pi in the video pa
 
 > **Status: pre-alpha.** Everything below is implemented and unit-tested, and
 > verified against a real Axis camera, but has not been paired with a real
-> home hub yet. Remote viewing (WebRTC) is not done. See the
+> home hub yet. Remote viewing is loopback-tested only. See the
 > [roadmap](docs/ROADMAP.md) and [testing guide](docs/TESTING.md).
 
 ---

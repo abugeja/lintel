@@ -26,6 +26,7 @@ import (
 	"github.com/abugeja/lintel/pkg/recorder"
 	"github.com/abugeja/lintel/pkg/securevideo"
 	"github.com/abugeja/lintel/pkg/web"
+	"github.com/abugeja/lintel/pkg/webrtc"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -74,6 +75,7 @@ type app struct {
 	hap  *hapsrv.Server
 	sv   *securevideo.Controller
 	live *live.Server
+	rtc  *webrtc.Server
 	rec  *recorder.Recorder
 
 	mu          sync.Mutex
@@ -115,6 +117,13 @@ func run(ctx context.Context, cfg *Config) error {
 	a.rec = recorder.New(12*time.Second, 3840, 2160)
 	a.rec.Logf = log.Printf
 
+	// Remote viewing uses the 1080p tier: Apple caps remote links around 2 Mbps.
+	a.rtc, err = webrtc.New(a.cam, camTiers[tierMedium], 1800)
+	if err != nil {
+		return err
+	}
+	a.rtc.Logf = log.Printf
+
 	data := &hds.Server{Logf: log.Printf}
 	sensor := securevideo.NameUUID("lintel-sensor:" + cfg.Camera.Serial)
 	a.sv, err = securevideo.New(securevideo.Config{
@@ -133,7 +142,7 @@ func run(ctx context.Context, cfg *Config) error {
 			Resolutions: [][3]uint16{{1280, 720, 30}, {1920, 1080, 30}},
 			AudioCodec:  securevideo.AudioAACLC, AudioRates: []uint8{securevideo.Rate32k}, AudioChannels: 1,
 		},
-		HDS: data, Live: a.live, Recorder: a.rec,
+		HDS: data, Live: a.live, Recorder: a.rec, WebRTC: a.rtc,
 		Snapshot:  a.snapshot,
 		StatePath: filepath.Join(cfg.StateDir, "securevideo.json"),
 		Logf:      log.Printf,
@@ -307,6 +316,7 @@ func (a *app) Status() web.Status {
 		Paired:     a.hap.Paired(),
 		Sessions:   a.hap.Sessions(),
 		Viewers:    a.live.Active(),
+		Remote:     a.rtc.Active(),
 		StreamOK:   a.streamOK,
 		StreamErr:  a.streamErr,
 		Motion:     a.motion,
