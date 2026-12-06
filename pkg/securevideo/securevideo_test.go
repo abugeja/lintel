@@ -2,6 +2,8 @@ package securevideo
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/x509"
 	"encoding/hex"
 	"path/filepath"
 	"strings"
@@ -297,7 +299,7 @@ func TestControllerBuildsAccessoryAndPersists(t *testing.T) {
 	for _, s := range c.Accessory().Services {
 		types[s.Type] = true
 	}
-	for _, want := range []string{"3E", "A2", "8010", "8032", "8021", "8031", "8033", "204", "21A", "129", "85", "112"} {
+	for _, want := range []string{"3E", "A2", "8010", "8032", "8031", "8033", "8000", "8050", "8080", "204", "21A", "129", "85", "112"} {
 		if !types[want] {
 			t.Errorf("missing service %s", want)
 		}
@@ -309,26 +311,77 @@ func TestControllerBuildsAccessoryAndPersists(t *testing.T) {
 					t.Error("multi-tier RTP must not carry other services' characteristics")
 				}
 			}
-			if len(s.Linked) != 2 {
-				t.Errorf("multi-tier RTP should link WebRTC and the data stream, has %d", len(s.Linked))
+			if len(s.Linked) != 1 || s.Linked[0].Type != "8033" {
+				t.Errorf("multi-tier RTP should link WebRTC only, has %d links", len(s.Linked))
 			}
 		}
 	}
 
-	// The hub writes the selected configuration; it must survive a restart.
+	// iOS 27: no classic recording configuration, no motion zones.
 	for _, s := range c.Accessory().Services {
-		if s.Type == "204" {
-			if _, err := s.Char("209").OnWrite(nil, selectedHub(), false); err != nil {
-				t.Fatal(err)
+		for _, x := range s.Chars {
+			switch x.Type {
+			case "205", "206", "207", "209", "21C":
+				t.Errorf("service %s publishes legacy characteristic %s", s.Type, x.Type)
 			}
 		}
+	}
+
+	// A hub provisions the camera; the credentials survive a restart.
+	svc := func(c *Controller, typ string) *hapsrv.Service {
+		for _, s := range c.Accessory().Services {
+			if s.Type == typ {
+				return s
+			}
+		}
+		t.Fatalf("no service %s", typ)
+		return nil
+	}
+	nonce := make([]byte, 32)
+	var csrReq tlvWriter
+	csrReq.bytes(1, nonce)
+	out, err := svc(c, "8080").Char("8081").OnWrite(nil, []byte(csrReq), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := readTLV(out.([]byte))
+	der, _ := r.get(1)
+	sig, _ := r.get(2)
+	csr, err := x509.ParseCertificateRequest(der)
+	if err != nil || csr.CheckSignature() != nil {
+		t.Fatalf("csr: %v", err)
+	}
+	if !verifyNonceSignature(csr.PublicKey.(*ecdsa.PublicKey), nonce, sig) {
+		t.Fatal("nonce signature does not verify")
+	}
+	var key tlvWriter
+	key.bytes(1, make([]byte, 32))
+	key.u64(2, 0x1234_5678_9abc)
+	if _, err := svc(c, "8050").Char("8051").OnWrite(nil, []byte(key), false); err != nil {
+		t.Fatal(err)
+	}
+	var point tlvWriter
+	point.str(1, "https://example.invalid/pp/")
+	if _, err := svc(c, "8000").Char("8016").OnWrite(nil, []byte(point), false); err != nil {
+		t.Fatal(err)
 	}
 	c2, err := New(Config{Sensor: cfg.Sensor, Tiers: cfg.Tiers, HDS: &hds.Server{}, Live: nopLive{}, Recorder: nopRecorder{}, StatePath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c2.selected == nil || c2.selected.Width != 1920 {
-		t.Fatal("selected recording configuration not restored")
+	if k, n, err := c2.CameraKey(); err != nil || n != 0x1234_5678_9abc || len(k) != 32 {
+		t.Fatalf("camera key not restored: %v %x", err, n)
+	}
+	id, _ := svc(c2, "8050").Char("8052").OnRead(nil)
+	if r, _ := readTLV(id.([]byte)); r == nil {
+		t.Fatal("key id")
+	} else if n, _ := r.uint(1); n != 0x1234_5678_9abc {
+		t.Fatalf("key id %x", n)
+	}
+	// No certificate yet: the camera asks to be provisioned.
+	st := svc(c2, "8080").Char("8083").Get().([]byte)
+	if len(st) != 3 || st[2] != 1 {
+		t.Fatalf("certificate status %x, want needs-update", st)
 	}
 }
 

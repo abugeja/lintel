@@ -169,6 +169,9 @@ func EncodeCapabilities(s Sensor, tiers []VideoTier) []byte {
 
 // EncodeContributingSensors lists the sensors behind the current motion state.
 func EncodeContributingSensors(ids ...UUID) []byte {
+	if len(ids) == 0 {
+		return []byte{1, 0} // an empty list entry, as HAP-NodeJS publishes it
+	}
 	entries := make([][]byte, 0, len(ids))
 	for _, id := range ids {
 		var e tlvWriter

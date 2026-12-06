@@ -149,7 +149,7 @@ func run(ctx context.Context, cfg *Config) error {
 			Type: securevideo.SensorPrimary, Intent: securevideo.IntentMain},
 		VideoCodec: securevideo.CodecH265, VideoPayloadType: 99, Tiers: hkTiers,
 		AudioPayloadType: 110,
-		Audio: &securevideo.AudioTier{ID: 1, Bitrate: 24000, SampleRate: securevideo.SampleRate16k,
+		Audio: &securevideo.AudioTier{ID: 1, Bitrate: 24000, SampleRate: securevideo.SampleRate48k,
 			BitDepth: securevideo.BitDepth16, PacketTime: 20, Channels: 1},
 		Recording: securevideo.RecordingOptions{
 			PrebufferMs: 8000, FragmentMs: 4000, Triggers: securevideo.TriggerMotion,

@@ -50,6 +50,11 @@ type Config struct {
 	WebRTC   WebRTCDelegate // nil: remote viewing answers with an error
 	Snapshot func() ([]byte, error)
 
+	// OnActivity and OnUpload receive the hub's verdicts and upload
+	// commands for recordings it pulled (iOS 27: the camera uploads clips).
+	OnActivity func(ActivityCommand)
+	OnUpload   func(UploadCommand)
+
 	// StatePath keeps what the home hub configured (selected recording
 	// configuration, switches, zones) across restarts.
 	StatePath string
@@ -70,6 +75,8 @@ type state struct {
 	PeriodicSnapshots uint64 `json:"periodic_snapshots"`
 	ZonesActive       uint64 `json:"zones_active"`
 	Zones             []byte `json:"zones,omitempty"`
+
+	Creds Credentials `json:"credentials"`
 }
 
 func defaultState() state {
@@ -87,10 +94,10 @@ type Controller struct {
 	motion       *hapsrv.Characteristic
 	contributing *hapsrv.Characteristic
 	statusActive *hapsrv.Characteristic
+	certStatus   *hapsrv.Characteristic
 
 	mu        sync.Mutex
 	st        state
-	selected  *SelectedRecording
 	recording *hds.SendStream
 }
 
@@ -102,11 +109,6 @@ func New(cfg Config) (*Controller, error) {
 	c := &Controller{cfg: cfg, st: defaultState()}
 	if err := c.load(); err != nil {
 		return nil, err
-	}
-	if len(c.st.SelectedRecording) > 0 {
-		if sel, err := DecodeSelectedRecording(c.st.SelectedRecording); err == nil {
-			c.selected = &sel
-		}
 	}
 	c.build()
 	cfg.HDS.OnOpen = c.onOpen
@@ -171,7 +173,7 @@ func ch(typ, format string, perms []string, v any) *hapsrv.Characteristic {
 
 func u8ch(typ string, perms []string, v uint64) *hapsrv.Characteristic {
 	c := ch(typ, hapsrv.FormatUint8, perms, v)
-	c.MinValue, c.MaxValue, c.ValidValues = 0, 1, []int{0, 1}
+	c.MinValue, c.MaxValue, c.MinStep, c.ValidValues = 0, 1, 1, []int{0, 1}
 	return c
 }
 
@@ -272,32 +274,6 @@ func (c *Controller) build() {
 		c.bindU8("21B", rwev, &c.st.CameraActive),
 		c.bindBool("8041", rwtw, &c.st.StreamingEnabled),
 		u8chPerm("21D", rwtw, 1),
-		u8ch("21C", prev, 1),
-	}}
-
-	zones := ch("8022", hapsrv.FormatTLV8, rw, nil)
-	zones.OnRead = func(*hapsrv.Session) (any, error) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		return nonNil(c.st.Zones), nil
-	}
-	zones.OnWrite = func(_ *hapsrv.Session, v any, _ bool) (any, error) {
-		b := v.([]byte)
-		if len(b) > 0 {
-			if _, err := DecodeZones(b); err != nil {
-				return nil, hapsrv.StatusError(hapsrv.StatusInvalidValue)
-			}
-		}
-		c.mu.Lock()
-		c.st.Zones = b
-		c.saveLocked()
-		c.mu.Unlock()
-		return nil, nil
-	}
-	motionZones := &hapsrv.Service{Type: "8021", Chars: []*hapsrv.Characteristic{
-		ch("37", hapsrv.FormatString, pr, CapabilitiesVersion),
-		c.bindU8("B0", rwev, &c.st.ZonesActive),
-		zones,
 	}}
 
 	c.statusActive = ch("75", hapsrv.FormatBool, prev, c.streamingAllowedUnlocked())
@@ -325,6 +301,7 @@ func (c *Controller) build() {
 	}}
 
 	activeSessions := ch("8057", hapsrv.FormatUint8, prev, uint64(0))
+	activeSessions.MinValue, activeSessions.MaxValue = 0, 255
 	if cfg.WebRTC != nil {
 		cfg.WebRTC.OnSessions(func(n int) { activeSessions.Set(uint64(n), nil) })
 	}
@@ -339,29 +316,6 @@ func (c *Controller) build() {
 	)
 	webrtc := &hapsrv.Service{Type: "8033", Chars: webrtcChars}
 
-	selected := ch("209", hapsrv.FormatTLV8, rwev, nil)
-	selected.OnRead = func(*hapsrv.Session) (any, error) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		return nonNil(c.st.SelectedRecording), nil
-	}
-	selected.OnWrite = func(_ *hapsrv.Session, v any, _ bool) (any, error) {
-		b := v.([]byte)
-		sel, err := DecodeSelectedRecording(b)
-		if err != nil {
-			c.logf("securevideo: bad selected recording configuration: %v", err)
-			return nil, hapsrv.StatusError(hapsrv.StatusInvalidValue)
-		}
-		c.mu.Lock()
-		c.st.SelectedRecording = b
-		c.selected = &sel
-		c.saveLocked()
-		c.mu.Unlock()
-		c.logf("securevideo: hub selected recording %dx%d@%d, prebuffer %dms, fragments %dms",
-			sel.Width, sel.Height, sel.FrameRate, sel.PrebufferMs, sel.FragmentMs)
-		return nil, nil
-	}
-
 	c.motion = ch("22", hapsrv.FormatBool, prev, false)
 	c.contributing = ch("8086", hapsrv.FormatTLV8, prev, EncodeContributingSensors())
 	motionSensor := &hapsrv.Service{Type: "85", Chars: []*hapsrv.Characteristic{
@@ -372,12 +326,12 @@ func (c *Controller) build() {
 		ch("23", hapsrv.FormatString, pr, cfg.Name+" Motion"),
 	}}
 
+	// iOS 27 form: Active and Recording Audio Active only. A hub never
+	// writes a recording configuration; the camera chooses the format, and
+	// publishing the classic configuration characteristics makes iOS treat
+	// the camera as a legacy one (no live view, no snapshots).
 	recording := &hapsrv.Service{Type: "204", Chars: []*hapsrv.Characteristic{
 		c.bindU8("B0", rwev, &c.st.RecordingActive),
-		selected,
-		ch("205", hapsrv.FormatTLV8, prev, EncodeSupportedCameraRecording(cfg.Recording)),
-		ch("206", hapsrv.FormatTLV8, prev, EncodeSupportedVideoRecording(cfg.Recording)),
-		ch("207", hapsrv.FormatTLV8, prev, EncodeSupportedAudioRecording(cfg.Recording)),
 		c.bindU8("226", rwtw, &c.st.RecordingAudio),
 	}}
 
@@ -391,10 +345,15 @@ func (c *Controller) build() {
 	// Recording links its data stream (how the hub finds where to open HDS
 	// for recordings and, on iOS 27, for snapshots) and its motion sensor.
 	recording.Linked = []*hapsrv.Service{data, motionSensor}
-	rtp.Linked = []*hapsrv.Service{webrtc, data}
-	webrtc.Linked = []*hapsrv.Service{rtp, data}
+	// Required for a view from away (HKSV3 protocol guide, "Linked Services").
+	rtp.Linked = []*hapsrv.Service{webrtc}
+	webrtc.Linked = []*hapsrv.Service{rtp}
 
-	services := []*hapsrv.Service{info, protocol, capabilities, global, motionZones, rtp, webrtc, recording, operating, data, motionSensor}
+	// Camera Motion Zones is left out: HAP-NodeJS publishes it only with
+	// zones configured, and the Home app doesn't write zones today.
+	services := []*hapsrv.Service{info, capabilities, global, rtp, webrtc}
+	services = append(services, c.provisioningServices()...)
+	services = append(services, motionSensor, recording, operating, data, protocol)
 	if cfg.Audio != nil {
 		mic := &hapsrv.Service{Type: "112", Chars: []*hapsrv.Characteristic{
 			ch("11A", hapsrv.FormatBool, rwev, false),
@@ -507,11 +466,19 @@ func (c *Controller) SetMotion(active bool) {
 
 // ------------------------------------------------------------ HDS streams
 
+// recordingFormat is what the camera serves a hub's recording pull: on iOS 27
+// the hub no longer selects a configuration. Four-second fragments with a
+// four-second lead-up, as HAP asks for.
+func (c *Controller) recordingFormat() SelectedRecording {
+	t := c.cfg.Tiers[0]
+	return SelectedRecording{PrebufferMs: 4000, FragmentMs: 4000,
+		Width: t.Width, Height: t.Height, FrameRate: t.FrameRate}
+}
+
 func (c *Controller) onOpen(req *hds.OpenRequest) {
 	c.mu.Lock()
 	cameraOn := c.st.CameraActive == 1
 	recOn := c.st.RecordingActive == 1
-	sel := c.selected
 	busy := c.recording != nil
 	c.mu.Unlock()
 
@@ -542,8 +509,6 @@ func (c *Controller) onOpen(req *hds.OpenRequest) {
 		req.Reject(hds.ReasonNotAllowed)
 	case busy:
 		req.Reject(hds.ReasonBusy)
-	case sel == nil:
-		req.Reject(hds.ReasonInvalidConfiguration)
 	default:
 		st, err := req.Accept()
 		if err != nil {
@@ -554,7 +519,7 @@ func (c *Controller) onOpen(req *hds.OpenRequest) {
 		c.mu.Unlock()
 		c.logf("securevideo: recording stream %d opened (%s)", st.ID(), req.Reason)
 		go func() {
-			c.cfg.Recorder.Record(st, *sel)
+			c.cfg.Recorder.Record(st, c.recordingFormat())
 			select {
 			case <-st.Done():
 			case <-time.After(15 * time.Second):

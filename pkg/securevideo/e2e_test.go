@@ -167,7 +167,7 @@ func TestEndToEndLikeAHomeHub(t *testing.T) {
 	}
 	for _, s := range db.Accessories[0].Services {
 		if s.Type == "8031" {
-			if len(s.Linked) != 2 || s.Linked[0] != svcIID["8033"] || s.Linked[1] != svcIID["129"] {
+			if len(s.Linked) != 1 || s.Linked[0] != svcIID["8033"] {
 				t.Fatalf("RTP service links %v", s.Linked)
 			}
 		}
@@ -176,8 +176,7 @@ func TestEndToEndLikeAHomeHub(t *testing.T) {
 		}
 	}
 
-	// 2. The hub selects a recording configuration.
-	h.write("204", "209", selectedHub(), false)
+	// 2. iOS 27: the hub never selects a recording configuration.
 
 	// 3. HDS transport setup, with write-response.
 	salt := make([]byte, 32)

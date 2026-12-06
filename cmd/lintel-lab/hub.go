@@ -179,8 +179,11 @@ func hub() {
 	}
 	log.Printf("PASS accessory database: services %s", strings.Join(svcs, " "))
 
-	// Recording: select a configuration and enable it, as the Home app does.
-	h.write("204", "209", selectedRecording(), false)
+	// Recording: iOS 27 hubs only switch Active on; legacy accessories
+	// also take a selected configuration.
+	if _, legacy := h.ids["204/209"]; legacy {
+		h.write("204", "209", selectedRecording(), false)
+	}
 	h.put(fmt.Sprintf(`{"characteristics":[{"aid":1,"iid":%d,"value":1}]}`, h.ids["204/B0"]))
 	log.Printf("PASS recording configured and enabled")
 
