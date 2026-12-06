@@ -1,0 +1,19 @@
+{
+  "name": "Front Camera",
+  "pin": "314-15-926",
+  "state_dir": "state",
+  "web_addr": ":8090",
+  "camera": {
+    "host": "192.168.1.151",
+    "user": "lintel",
+    "password": "change-me",
+    "model": "P1468-LE",
+    "serial": "B8A44F472966",
+    "firmware": "12.11.77"
+  },
+  "motion_topics": [
+    "tnsaxis:CameraApplicationPlatform/ObjectAnalytics/Device1Scenario3"
+  ],
+  "motion_hold_seconds": 60,
+  "fps": 25
+}

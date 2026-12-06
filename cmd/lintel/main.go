@@ -1,0 +1,332 @@
+// Command lintel turns an Axis camera into an Apple Home secure video camera:
+// 4K HEVC live view and HomeKit Secure Video recording, straight from the
+// camera's own encoder.
+//
+//	lintel -config lintel.json
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/abugeja/lintel/pkg/axis"
+	"github.com/abugeja/lintel/pkg/hapsrv"
+	"github.com/abugeja/lintel/pkg/hds"
+	"github.com/abugeja/lintel/pkg/live"
+	"github.com/abugeja/lintel/pkg/recorder"
+	"github.com/abugeja/lintel/pkg/securevideo"
+	"github.com/abugeja/lintel/pkg/web"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "dev"
+
+// Tier ids advertised to HomeKit, and the camera encodings that serve them.
+const (
+	tierHigh   = 1
+	tierMedium = 2
+	tierLow    = 3
+)
+
+func main() {
+	cfgPath := flag.String("config", "lintel.json", "settings file")
+	showVersion := flag.Bool("version", false, "print the version")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+	log.SetPrefix("lintel: ")
+
+	cfg, err := loadConfig(*cfgPath)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, cfg); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// app holds the running pieces and the state the settings page shows.
+type app struct {
+	cfg  *Config
+	cam  *axis.Camera
+	hap  *hapsrv.Server
+	sv   *securevideo.Controller
+	live *live.Server
+	rec  *recorder.Recorder
+
+	mu          sync.Mutex
+	streamOK    bool
+	streamErr   string
+	lastFrame   time.Time
+	motion      bool
+	motionSince time.Time
+	sources     map[string]bool
+	started     time.Time
+	scenarios   []axis.Scenario
+}
+
+func run(ctx context.Context, cfg *Config) error {
+	a := &app{cfg: cfg, sources: map[string]bool{}, started: time.Now()}
+	a.cam = &axis.Camera{Host: cfg.Camera.Host, User: cfg.Camera.User, Password: cfg.Camera.Password}
+
+	fps := cfg.FPS
+	camTiers := map[uint32]axis.Tier{
+		tierHigh:   {Width: 3840, Height: 2160, FPS: fps, MaxKbps: 5000, GOP: 2 * fps},
+		tierMedium: {Width: 1920, Height: 1080, FPS: fps, MaxKbps: 1800, GOP: 2 * fps},
+		tierLow:    {Width: 640, Height: 360, FPS: 15, MaxKbps: 190, GOP: 30},
+	}
+	// Advertised tiers use the frame rates in Apple's guide; iOS reads the real
+	// rate from the stream.
+	hkTiers := []securevideo.VideoTier{
+		{ID: tierHigh, Quality: securevideo.QualityHigh, Width: 3840, Height: 2160, FrameRate: 30, AvgBitrate: 4500, PeakBitrate: 5000},
+		{ID: tierMedium, Quality: securevideo.QualityMedium, Width: 1920, Height: 1080, FrameRate: 30, AvgBitrate: 1700, PeakBitrate: 1800},
+		{ID: tierLow, Quality: securevideo.QualityLow, Width: 640, Height: 360, FrameRate: 15, AvgBitrate: 180, PeakBitrate: 190},
+	}
+
+	var err error
+	a.live, err = live.New(a.cam, camTiers, 99)
+	if err != nil {
+		return err
+	}
+	a.live.Logf = log.Printf
+
+	a.rec = recorder.New(12*time.Second, 3840, 2160)
+	a.rec.Logf = log.Printf
+
+	data := &hds.Server{Logf: log.Printf}
+	sensor := securevideo.NameUUID("lintel-sensor:" + cfg.Camera.Serial)
+	a.sv, err = securevideo.New(securevideo.Config{
+		Name: cfg.Name, Manufacturer: "Axis Communications", Model: cfg.Camera.Model,
+		Serial: cfg.Camera.Serial, Firmware: cfg.Camera.Firmware,
+		Sensor: securevideo.Sensor{UUID: sensor, Width: 3840, Height: 2160,
+			Type: securevideo.SensorPrimary, Intent: securevideo.IntentMain},
+		VideoCodec: securevideo.CodecH265, VideoPayloadType: 99, Tiers: hkTiers,
+		AudioPayloadType: 110,
+		Audio: &securevideo.AudioTier{ID: 1, Bitrate: 24000, SampleRate: securevideo.SampleRate16k,
+			BitDepth: securevideo.BitDepth16, PacketTime: 20, Channels: 1},
+		Recording: securevideo.RecordingOptions{
+			PrebufferMs: 8000, FragmentMs: 4000, Triggers: securevideo.TriggerMotion,
+			Profiles:    []uint8{securevideo.ProfileMain},
+			Levels:      []uint8{securevideo.Level31, securevideo.Level32, securevideo.Level40},
+			Resolutions: [][3]uint16{{1280, 720, 30}, {1920, 1080, 30}},
+			AudioCodec:  securevideo.AudioAACLC, AudioRates: []uint8{securevideo.Rate32k}, AudioChannels: 1,
+		},
+		HDS: data, Live: a.live, Recorder: a.rec,
+		Snapshot:  a.snapshot,
+		StatePath: filepath.Join(cfg.StateDir, "securevideo.json"),
+		Logf:      log.Printf,
+	})
+	if err != nil {
+		return err
+	}
+
+	a.hap, err = hapsrv.New(hapsrv.Config{
+		Name: cfg.Name, Model: cfg.Camera.Model, Category: "17", Pin: cfg.Pin,
+		StatePath: filepath.Join(cfg.StateDir, "hap.json"), Port: cfg.HAPPort,
+		Accessory: a.sv.Accessory(),
+		Snapshot: func(w, h int) ([]byte, error) {
+			c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			return a.cam.Snapshot(c, w, h)
+		},
+		Logf: log.Printf,
+	})
+	if err != nil {
+		return err
+	}
+
+	log.Printf("Lintel %s for %s (%s)", version, cfg.Name, cfg.Camera.Host)
+	log.Printf("pair in the Home app with code %s (%s)", cfg.Pin, a.hap.SetupURI())
+
+	var wg sync.WaitGroup
+	start := func(name string, fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := fn(); err != nil && ctx.Err() == nil {
+				log.Printf("%s: %v", name, err)
+			}
+		}()
+	}
+	start("hds", func() error { return data.Listen(ctx) })
+	start("hap", func() error { return a.hap.Serve(ctx) })
+	start("prebuffer", func() error { a.prebuffer(ctx, camTiers[tierHigh]); return nil })
+	start("motion", func() error { a.motionLoop(ctx); return nil })
+	if cfg.WebAddr != "" {
+		start("web", func() error { return web.Serve(ctx, cfg.WebAddr, a) })
+	}
+	wg.Wait()
+	return nil
+}
+
+func (a *app) snapshot() ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return a.cam.Snapshot(ctx, 1920, 1080)
+}
+
+// prebuffer keeps the 4K tier flowing into the recorder.
+func (a *app) prebuffer(ctx context.Context, tier axis.Tier) {
+	backoff := time.Second
+	for ctx.Err() == nil {
+		begun := time.Now()
+		err := a.cam.Stream(ctx, tier, func(au axis.AccessUnit) {
+			a.rec.Push(au)
+			a.mu.Lock()
+			a.streamOK, a.streamErr, a.lastFrame = true, "", au.Received
+			a.mu.Unlock()
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		a.mu.Lock()
+		a.streamOK, a.streamErr = false, err.Error()
+		a.mu.Unlock()
+		if time.Since(begun) > time.Minute {
+			backoff = time.Second
+		}
+		log.Printf("prebuffer: %v (retry in %s)", err, backoff)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+// motionLoop turns camera events into the HomeKit motion state.
+func (a *app) motionLoop(ctx context.Context) {
+	topics := a.cfg.MotionTopics
+	if len(topics) == 0 {
+		c, cancel := context.WithTimeout(ctx, 15*time.Second)
+		sc, err := a.cam.Scenarios(c)
+		cancel()
+		if err != nil {
+			log.Printf("motion: listing Object Analytics scenarios: %v", err)
+		}
+		for _, s := range sc {
+			topics = append(topics, s.Topic())
+		}
+		if len(topics) == 0 {
+			topics = []string{"tns1:VideoSource/MotionAlarm"}
+		}
+		a.mu.Lock()
+		a.scenarios = sc
+		a.mu.Unlock()
+	}
+	log.Printf("motion: watching %s", strings.Join(topics, ", "))
+
+	hold := time.Duration(a.cfg.MotionHoldSeconds) * time.Second
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.mu.Lock()
+				stale := a.motion && time.Since(a.motionSince) > hold
+				if stale {
+					a.sources = map[string]bool{}
+				}
+				a.mu.Unlock()
+				if stale {
+					a.setMotion(false)
+				}
+			}
+		}
+	}()
+
+	a.cam.Events(ctx, topics, func(e axis.Event) {
+		if !e.Known {
+			return
+		}
+		a.mu.Lock()
+		if e.Active {
+			a.sources[e.Topic] = true
+		} else {
+			delete(a.sources, e.Topic)
+		}
+		active := len(a.sources) > 0
+		a.mu.Unlock()
+		a.setMotion(active)
+	})
+}
+
+func (a *app) setMotion(active bool) {
+	a.mu.Lock()
+	changed := a.motion != active
+	a.motion = active
+	if active && changed {
+		a.motionSince = time.Now()
+	}
+	a.mu.Unlock()
+	if changed {
+		log.Printf("motion: %v", active)
+	}
+	a.sv.SetMotion(active)
+}
+
+// Status implements web.Backend.
+func (a *app) Status() web.Status {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	st := web.Status{
+		Version:    version,
+		Name:       a.cfg.Name,
+		Pin:        a.cfg.Pin,
+		SetupURI:   a.hap.SetupURI(),
+		Paired:     a.hap.Paired(),
+		Sessions:   a.hap.Sessions(),
+		Viewers:    a.live.Active(),
+		StreamOK:   a.streamOK,
+		StreamErr:  a.streamErr,
+		Motion:     a.motion,
+		Uptime:     time.Since(a.started).Round(time.Second).String(),
+		MemoryMB:   float64(m.Sys) / (1 << 20),
+		Goroutines: runtime.NumGoroutine(),
+	}
+	if !a.lastFrame.IsZero() {
+		st.LastFrame = time.Since(a.lastFrame).Round(100 * time.Millisecond).String()
+	}
+	for _, s := range a.scenarios {
+		st.Scenarios = append(st.Scenarios, web.Scenario{ID: s.ID, Name: s.Name, Topic: s.Topic()})
+	}
+	for t := range a.sources {
+		st.ActiveSources = append(st.ActiveSources, t)
+	}
+	st.MotionTopics = a.cfg.MotionTopics
+	return st
+}
+
+// ResetPairing implements web.Backend.
+func (a *app) ResetPairing() error {
+	log.Printf("pairing reset from the settings page")
+	return a.hap.ResetPairing()
+}
+
+// Snapshot implements web.Backend.
+func (a *app) Snapshot() ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return a.cam.Snapshot(ctx, 640, 360)
+}

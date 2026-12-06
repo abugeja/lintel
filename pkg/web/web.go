@@ -1,0 +1,135 @@
+// Package web serves Lintel's settings page: pairing QR and code, live
+// status, a preview and a pairing reset. All URLs are relative so the page
+// works standalone and behind the Axis web interface's reverse proxy.
+package web
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"net"
+	"net/http"
+	"time"
+
+	qrcode "github.com/skip2/go-qrcode"
+)
+
+//go:embed static
+var static embed.FS
+
+// Scenario is an Object Analytics scenario the motion sensor can follow.
+type Scenario struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Topic string `json:"topic"`
+}
+
+// Status is what the page shows.
+type Status struct {
+	Version       string     `json:"version"`
+	Name          string     `json:"name"`
+	Pin           string     `json:"pin"`
+	SetupURI      string     `json:"setup_uri"`
+	Paired        bool       `json:"paired"`
+	Sessions      int        `json:"sessions"`
+	Viewers       int        `json:"viewers"`
+	StreamOK      bool       `json:"stream_ok"`
+	StreamErr     string     `json:"stream_err,omitempty"`
+	LastFrame     string     `json:"last_frame,omitempty"`
+	Motion        bool       `json:"motion"`
+	ActiveSources []string   `json:"active_sources"`
+	MotionTopics  []string   `json:"motion_topics"`
+	Scenarios     []Scenario `json:"scenarios"`
+	Uptime        string     `json:"uptime"`
+	MemoryMB      float64    `json:"memory_mb"`
+	Goroutines    int        `json:"goroutines"`
+}
+
+// Backend is implemented by the app.
+type Backend interface {
+	Status() Status
+	ResetPairing() error
+	Snapshot() ([]byte, error)
+}
+
+// Handler returns the page's HTTP handler.
+func Handler(b Backend) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /", http.FileServerFS(mustSub()))
+	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(b.Status())
+	})
+	mux.HandleFunc("GET /qr.png", func(w http.ResponseWriter, r *http.Request) {
+		png, err := qrcode.Encode(b.Status().SetupURI, qrcode.Medium, 512)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(png)
+	})
+	mux.HandleFunc("GET /snapshot.jpg", func(w http.ResponseWriter, r *http.Request) {
+		img, err := b.Snapshot()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(img)
+	})
+	mux.HandleFunc("POST /api/reset-pairing", func(w http.ResponseWriter, r *http.Request) {
+		// Same-origin only: a form on another site cannot set this header.
+		if r.Header.Get("X-Lintel") != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if err := b.ResetPairing(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return securityHeaders(mux)
+}
+
+func securityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'")
+		h.ServeHTTP(w, r)
+	})
+}
+
+func mustSub() fs.FS {
+	sub, err := fs.Sub(static, "static")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// Serve listens on addr until ctx ends.
+func Serve(ctx context.Context, addr string, b Backend) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: Handler(b), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(c)
+	}()
+	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}

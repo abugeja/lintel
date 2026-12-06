@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lintel</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="28" height="28">
+      <span class="wordmark">Lintel</span>
+      <span class="tagline">Apple Home secure video, on the camera</span>
+    </div>
+    <span class="version" id="version"></span>
+  </header>
+
+  <main>
+    <section class="hero card">
+      <div class="hero-text">
+        <h1 id="name">Camera</h1>
+        <p class="state" id="pair-state"><span class="dot"></span><span>Loading…</span></p>
+        <p class="hint" id="pair-hint"></p>
+        <div class="actions" id="reset-area">
+          <button class="ghost" id="reset">Reset pairing</button>
+          <span class="confirm" id="reset-confirm" hidden>
+            Remove this camera from Apple Home?
+            <button class="danger" id="reset-yes">Reset</button>
+            <button class="ghost" id="reset-no">Cancel</button>
+          </span>
+        </div>
+      </div>
+      <div class="pairing" id="pairing">
+        <img id="qr" alt="HomeKit setup code" width="176" height="176">
+        <div class="code" id="code">— — —</div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="card preview">
+        <h2>Preview</h2>
+        <img id="snapshot" alt="Camera snapshot">
+        <p class="meta" id="snapshot-meta">Refreshes every 10 seconds</p>
+      </section>
+
+      <section class="card">
+        <h2>Streams</h2>
+        <p class="note">Encoded by the camera in H.265. Lintel never re-encodes.</p>
+        <table class="tiers">
+          <thead><tr><th>Tier</th><th>Resolution</th><th>Rate</th><th>Cap</th></tr></thead>
+          <tbody>
+            <tr><td><span class="pill">High</span></td><td>3840 × 2160</td><td>25 fps</td><td>5.0 Mbps</td></tr>
+            <tr><td><span class="pill">Medium</span></td><td>1920 × 1080</td><td>25 fps</td><td>1.8 Mbps</td></tr>
+            <tr><td><span class="pill">Low</span></td><td>640 × 360</td><td>15 fps</td><td>0.2 Mbps</td></tr>
+          </tbody>
+        </table>
+        <dl class="stats">
+          <div><dt>Recording buffer</dt><dd id="stream">—</dd></div>
+          <div><dt>Live viewers</dt><dd id="viewers">—</dd></div>
+          <div><dt>Home hubs connected</dt><dd id="sessions">—</dd></div>
+        </dl>
+      </section>
+
+      <section class="card">
+        <h2>Motion</h2>
+        <p class="motion" id="motion"><span class="dot"></span><span>—</span></p>
+        <p class="note">Recordings start when these camera events fire:</p>
+        <ul class="sources" id="sources"></ul>
+      </section>
+
+      <section class="card">
+        <h2>System</h2>
+        <dl class="stats">
+          <div><dt>Uptime</dt><dd id="uptime">—</dd></div>
+          <div><dt>Memory</dt><dd id="memory">—</dd></div>
+          <div><dt>Goroutines</dt><dd id="goroutines">—</dd></div>
+        </dl>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    Lintel is open source (MIT) and builds on go2rtc. Not affiliated with Apple or Axis.
+  </footer>
+</body>
+</html>
