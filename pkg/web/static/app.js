@@ -80,6 +80,10 @@ async function refresh() {
   $('uptime').textContent = s.uptime;
   $('memory').textContent = `${s.memory_mb.toFixed(1)} MB`;
   $('goroutines').textContent = s.goroutines;
+  const pct = (v) => (s.system ? `${v.toFixed(1)}%` : '—');
+  $('camera-cpu').textContent = pct(s.camera_cpu);
+  $('lintel-cpu').textContent = pct(s.lintel_cpu);
+  $('camera-mem').textContent = s.system ? `${Math.round(s.camera_mem_free_mb)} MB` : '—';
 }
 
 function refreshSnapshot() {

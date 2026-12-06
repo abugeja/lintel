@@ -25,6 +25,7 @@ import (
 	"github.com/abugeja/lintel/pkg/live"
 	"github.com/abugeja/lintel/pkg/recorder"
 	"github.com/abugeja/lintel/pkg/securevideo"
+	"github.com/abugeja/lintel/pkg/sysstat"
 	"github.com/abugeja/lintel/pkg/web"
 	"github.com/abugeja/lintel/pkg/webrtc"
 )
@@ -89,6 +90,8 @@ type app struct {
 	sources     map[string]bool
 	started     time.Time
 	scenarios   []axis.Scenario
+	sys         sysstat.Sample // latest reading
+	cpu         sysstat.Rate   // over the last sampling interval
 }
 
 func run(ctx context.Context, cfg *Config) error {
@@ -195,6 +198,7 @@ func run(ctx context.Context, cfg *Config) error {
 	start("hap", func() error { return a.hap.Serve(ctx) })
 	start("prebuffer", func() error { a.prebuffer(ctx, camTiers[tierHigh]); return nil })
 	start("motion", func() error { a.motionLoop(ctx); return nil })
+	start("sysstat", func() error { a.sampleLoop(ctx); return nil })
 	if cfg.WebAddr != "" {
 		start("web", func() error { return web.Serve(ctx, cfg.WebAddr, a) })
 	}
@@ -314,6 +318,42 @@ func (a *app) setMotion(active bool) {
 	a.sv.SetMotion(active)
 }
 
+// sampleLoop keeps CPU and memory figures for the settings page, and logs
+// the raw counters at start and stop so the camera's load without Lintel can
+// be measured across a stopped period.
+func (a *app) sampleLoop(ctx context.Context) {
+	prev, err := sysstat.Read()
+	if err != nil {
+		return // no /proc (not Linux)
+	}
+	log.Printf("sysstat start: %s", counters(prev))
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			if s, err := sysstat.Read(); err == nil {
+				log.Printf("sysstat stop: %s", counters(s))
+			}
+			return
+		case <-t.C:
+		}
+		s, err := sysstat.Read()
+		if err != nil {
+			continue
+		}
+		a.mu.Lock()
+		a.sys, a.cpu = s, sysstat.RateBetween(prev, s)
+		a.mu.Unlock()
+		prev = s
+	}
+}
+
+func counters(s sysstat.Sample) string {
+	return fmt.Sprintf("cpu_total=%d cpu_busy=%d proc_cpu=%d rss_kb=%d mem_avail_kb=%d",
+		s.CPUTotal, s.CPUBusy, s.ProcCPU, s.ProcRSSKB, s.MemAvailKB)
+}
+
 // Status implements web.Backend.
 func (a *app) Status() web.Status {
 	a.mu.Lock()
@@ -336,6 +376,13 @@ func (a *app) Status() web.Status {
 		Uptime:     time.Since(a.started).Round(time.Second).String(),
 		MemoryMB:   float64(m.Sys) / (1 << 20),
 		Goroutines: runtime.NumGoroutine(),
+	}
+	if a.sys.CPUTotal > 0 {
+		sys := a.sys
+		st.System = &sys
+		st.CameraCPU, st.LintelCPU = a.cpu.System, a.cpu.Process
+		st.MemoryMB = float64(sys.ProcRSSKB) / 1024
+		st.CameraMemFreeMB = float64(sys.MemAvailKB) / 1024
 	}
 	if !a.lastFrame.IsZero() {
 		st.LastFrame = time.Since(a.lastFrame).Round(100 * time.Millisecond).String()

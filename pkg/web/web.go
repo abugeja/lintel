@@ -15,6 +15,8 @@ import (
 	"time"
 
 	qrcode "github.com/skip2/go-qrcode"
+
+	"github.com/abugeja/lintel/pkg/sysstat"
 )
 
 //go:embed static
@@ -48,6 +50,13 @@ type Status struct {
 	Uptime        string     `json:"uptime"`
 	MemoryMB      float64    `json:"memory_mb"`
 	Goroutines    int        `json:"goroutines"`
+
+	// Camera load, on Linux only. CPU figures are percentages of the whole
+	// camera (all cores together = 100) over the last few seconds.
+	CameraCPU       float64         `json:"camera_cpu"`
+	LintelCPU       float64         `json:"lintel_cpu"`
+	CameraMemFreeMB float64         `json:"camera_mem_free_mb"`
+	System          *sysstat.Sample `json:"system,omitempty"` // raw counters
 }
 
 // Backend is implemented by the app.
