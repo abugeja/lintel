@@ -1,0 +1,163 @@
+// Package axis talks to an Axis camera over VAPIX: RTSP media tiers encoded
+// by the camera, JPEG snapshots and the event stream.
+package axis
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/AlexxIT/go2rtc/pkg/core"
+	"github.com/AlexxIT/go2rtc/pkg/h265"
+	"github.com/AlexxIT/go2rtc/pkg/rtsp"
+	"github.com/icholy/digest"
+	"github.com/pion/rtp"
+)
+
+// Debug, when set, receives diagnostic messages.
+var Debug func(format string, args ...any)
+
+// Camera is one Axis device.
+type Camera struct {
+	Host     string // "192.168.1.151" or "127.0.0.1" when running on the camera
+	User     string
+	Password string
+}
+
+// Tier asks the camera for one HEVC encoding.
+type Tier struct {
+	Width, Height int
+	FPS           int
+	MaxKbps       int // MBR cap
+	GOP           int // frames between keyframes
+}
+
+// URL returns the RTSP URL for a tier. The camera encodes each request
+// separately in hardware, so tiers cost the Pi or the ACAP nothing.
+func (c *Camera) URL(t Tier) string {
+	q := url.Values{}
+	q.Set("videocodec", "h265")
+	q.Set("resolution", fmt.Sprintf("%dx%d", t.Width, t.Height))
+	q.Set("fps", fmt.Sprint(t.FPS))
+	q.Set("videokeyframeinterval", fmt.Sprint(t.GOP))
+	q.Set("videozgopmode", "fixed")
+	q.Set("videomaxbitrate", fmt.Sprint(t.MaxKbps))
+	q.Set("videobitratemode", "mbr")
+	q.Set("audio", "0")
+	u := url.URL{
+		Scheme:   "rtsp",
+		User:     url.UserPassword(c.User, c.Password),
+		Host:     c.Host,
+		Path:     "/axis-media/media.amp",
+		RawQuery: q.Encode(),
+	}
+	return u.String()
+}
+
+// AccessUnit is one HEVC picture from the camera.
+type AccessUnit struct {
+	AVCC     []byte // 4-byte length-prefixed NAL units
+	PTS      uint32 // 90 kHz RTP timestamp
+	Received time.Time
+	// VPS, SPS and PPS from the SDP (sprop-*), for cameras that do not
+	// repeat them in-band. In-band copies, when present, take precedence.
+	VPS, SPS, PPS []byte
+}
+
+// Stream plays a tier until ctx ends or the connection fails, calling fn for
+// every access unit. It returns the error that ended the stream.
+func (c *Camera) Stream(ctx context.Context, t Tier, fn func(AccessUnit)) error {
+	client := rtsp.NewClient(c.URL(t))
+	client.Transport = "tcp"
+	client.Timeout = 10 * time.Second
+	if err := client.Dial(); err != nil {
+		return fmt.Errorf("axis: dial: %w", err)
+	}
+	defer client.Close()
+	if err := client.Describe(); err != nil {
+		return fmt.Errorf("axis: describe: %w", err)
+	}
+
+	var media *core.Media
+	var codec *core.Codec
+	for _, m := range client.Medias {
+		if m.Kind != core.KindVideo {
+			continue
+		}
+		for _, cd := range m.Codecs {
+			if cd.Name == core.CodecH265 {
+				media, codec = m, cd
+			}
+		}
+	}
+	if codec == nil {
+		return errors.New("axis: camera offered no H.265 video")
+	}
+	track, err := client.GetTrack(media, codec)
+	if err != nil {
+		return fmt.Errorf("axis: setup: %w", err)
+	}
+	vps, sps, pps := h265.GetParameterSet(codec.FmtpLine)
+	if Debug != nil {
+		Debug("axis: sdp fmtp %q (vps %d, sps %d, pps %d bytes)", codec.FmtpLine, len(vps), len(sps), len(pps))
+	}
+	sender := core.NewSender(media, codec)
+	sender.Handler = h265.RTPDepay(codec, func(p *rtp.Packet) {
+		// go2rtc's depayloader reuses its buffer for the next frame: copy.
+		au := append([]byte(nil), p.Payload...)
+		fn(AccessUnit{AVCC: au, PTS: p.Timestamp, Received: time.Now(), VPS: vps, SPS: sps, PPS: pps})
+	})
+	sender.HandleRTP(track)
+	defer sender.Close()
+
+	if err := client.Play(); err != nil {
+		return fmt.Errorf("axis: play: %w", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- client.Start() }()
+	select {
+	case <-ctx.Done():
+		_ = client.Stop()
+		<-done
+		return ctx.Err()
+	case err := <-done:
+		if err == nil {
+			err = io.EOF
+		}
+		return err
+	}
+}
+
+// Snapshot fetches a JPEG at the given resolution (0 for the default).
+func (c *Camera) Snapshot(ctx context.Context, width, height int) ([]byte, error) {
+	q := url.Values{}
+	if width > 0 && height > 0 {
+		q.Set("resolution", fmt.Sprintf("%dx%d", width, height))
+	}
+	q.Set("compression", "30")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		fmt.Sprintf("http://%s/axis-cgi/jpg/image.cgi?%s", c.Host, q.Encode()), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("axis: snapshot: %s", res.Status)
+	}
+	return io.ReadAll(io.LimitReader(res.Body, 8<<20))
+}
+
+func (c *Camera) client() *http.Client {
+	return &http.Client{
+		Timeout:   15 * time.Second,
+		Transport: &digest.Transport{Username: c.User, Password: c.Password},
+	}
+}
