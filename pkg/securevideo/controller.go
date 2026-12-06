@@ -372,7 +372,7 @@ func (c *Controller) build() {
 		ch("23", hapsrv.FormatString, pr, cfg.Name+" Motion"),
 	}}
 
-	recording := &hapsrv.Service{Type: "204", Linked: []*hapsrv.Service{motionSensor}, Chars: []*hapsrv.Characteristic{
+	recording := &hapsrv.Service{Type: "204", Chars: []*hapsrv.Characteristic{
 		c.bindU8("B0", rwev, &c.st.RecordingActive),
 		selected,
 		ch("205", hapsrv.FormatTLV8, prev, EncodeSupportedCameraRecording(cfg.Recording)),
@@ -388,6 +388,9 @@ func (c *Controller) build() {
 	}}
 
 	data := cfg.HDS.Service()
+	// Recording links its data stream (how the hub finds where to open HDS
+	// for recordings and, on iOS 27, for snapshots) and its motion sensor.
+	recording.Linked = []*hapsrv.Service{data, motionSensor}
 	rtp.Linked = []*hapsrv.Service{webrtc, data}
 	webrtc.Linked = []*hapsrv.Service{rtp, data}
 

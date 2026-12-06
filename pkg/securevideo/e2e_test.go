@@ -171,7 +171,7 @@ func TestEndToEndLikeAHomeHub(t *testing.T) {
 				t.Fatalf("RTP service links %v", s.Linked)
 			}
 		}
-		if s.Type == "204" && (len(s.Linked) != 1 || s.Linked[0] != svcIID["85"]) {
+		if s.Type == "204" && (len(s.Linked) != 2 || s.Linked[0] != svcIID["129"] || s.Linked[1] != svcIID["85"]) {
 			t.Fatalf("recording service links %v", s.Linked)
 		}
 	}
