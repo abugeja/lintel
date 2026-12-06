@@ -45,7 +45,8 @@ type Status struct {
 	LastFrame     string     `json:"last_frame,omitempty"`
 	Motion        bool       `json:"motion"`
 	ActiveSources []string   `json:"active_sources"`
-	MotionTopics  []string   `json:"motion_topics"`
+	MotionTopics  []string   `json:"motion_topics"` // topics being watched
+	MotionAll     bool       `json:"motion_all"`    // true: every scenario (no explicit choice)
 	Scenarios     []Scenario `json:"scenarios"`
 	Uptime        string     `json:"uptime"`
 	MemoryMB      float64    `json:"memory_mb"`
@@ -64,6 +65,9 @@ type Backend interface {
 	Status() Status
 	ResetPairing() error
 	Snapshot() ([]byte, error)
+	// SetMotionTopics chooses what triggers motion; empty means every
+	// Object Analytics scenario.
+	SetMotionTopics(topics []string) error
 }
 
 // Handler returns the page's HTTP handler.
@@ -102,6 +106,24 @@ func Handler(b Backend) http.Handler {
 			return
 		}
 		if err := b.ResetPairing(); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/motion-topics", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Lintel") != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		var body struct {
+			Topics []string `json:"topics"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if err := b.SetMotionTopics(body.Topics); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

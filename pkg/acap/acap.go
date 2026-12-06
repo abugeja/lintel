@@ -119,3 +119,25 @@ func Info(ctx context.Context, user, password string) (DeviceInfo, error) {
 	}
 	return out.Data.PropertyList, nil
 }
+
+// SetParam updates root.<app>.<name> through param.cgi.
+func SetParam(ctx context.Context, app, user, password, name, value string) error {
+	q := url.Values{"action": {"update"}, "root." + app + "." + name: {value}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		"http://"+VAPIXHost+"/axis-cgi/param.cgi?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(user, password)
+	c := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	res, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+	if res.StatusCode != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(string(body)), "OK") {
+		return fmt.Errorf("acap: param.cgi update: %s %s", res.Status, strings.TrimSpace(string(body)))
+	}
+	return nil
+}

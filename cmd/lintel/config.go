@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/abugeja/lintel/pkg/acap"
 )
@@ -50,6 +51,31 @@ type Config struct {
 
 	// Debug logs every HomeKit request.
 	Debug bool `json:"debug"`
+
+	// saveMotionTopics persists a choice made on the settings page.
+	saveMotionTopics func([]string) error
+}
+
+// motionFile holds the settings page's motion choice when not on a camera.
+const motionFile = "motion_topics.json"
+
+// loadMotionOverride applies a choice saved from the settings page and
+// arranges for later choices to be saved there too.
+func (c *Config) loadMotionOverride() {
+	path := filepath.Join(c.StateDir, motionFile)
+	if b, err := os.ReadFile(path); err == nil {
+		var t []string
+		if json.Unmarshal(b, &t) == nil {
+			c.MotionTopics = t
+		}
+	}
+	c.saveMotionTopics = func(t []string) error {
+		b, _ := json.Marshal(t)
+		if err := os.MkdirAll(c.StateDir, 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(path, b, 0o600)
+	}
 }
 
 // acapConfig builds the configuration on the camera from the app's
@@ -60,9 +86,11 @@ func acapConfig(ctx context.Context) (*Config, error) {
 		return nil, err
 	}
 	// The parameter group follows the app name; accept either spelling.
-	p, err := acap.Params(ctx, "lintel", user, pass)
+	group := "lintel"
+	p, err := acap.Params(ctx, group, user, pass)
 	if err != nil || len(p) == 0 {
-		p, err = acap.Params(ctx, "Lintel", user, pass)
+		group = "Lintel"
+		p, err = acap.Params(ctx, group, user, pass)
 	}
 	if err != nil {
 		return nil, err
@@ -89,6 +117,12 @@ func acapConfig(ctx context.Context) (*Config, error) {
 		if t = strings.TrimSpace(t); t != "" {
 			c.MotionTopics = append(c.MotionTopics, t)
 		}
+	}
+	// The app parameter stays the one source of truth on the camera.
+	c.saveMotionTopics = func(t []string) error {
+		c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return acap.SetParam(c, group, user, pass, "MotionTopics", strings.Join(t, ","))
 	}
 	c.Audio = strings.EqualFold(p["Audio"], "yes")
 	if v, err := strconv.Atoi(p["FPS"]); err == nil {
@@ -137,6 +171,7 @@ func loadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	c.defaults()
+	c.loadMotionOverride()
 	return c, c.validate()
 }
 

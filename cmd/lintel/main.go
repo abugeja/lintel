@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -81,17 +82,18 @@ type app struct {
 	rtc  *webrtc.Server
 	rec  *recorder.Recorder
 
-	mu          sync.Mutex
-	streamOK    bool
-	streamErr   string
-	lastFrame   time.Time
-	motion      bool
-	motionSince time.Time
-	sources     map[string]bool
-	started     time.Time
-	scenarios   []axis.Scenario
-	sys         sysstat.Sample // latest reading
-	cpu         sysstat.Rate   // over the last sampling interval
+	mu           sync.Mutex
+	streamOK     bool
+	streamErr    string
+	lastFrame    time.Time
+	motion       bool
+	motionSince  time.Time
+	sources      map[string]bool
+	started      time.Time
+	scenarios    []axis.Scenario
+	motionCancel context.CancelFunc
+	sys          sysstat.Sample // latest reading
+	cpu          sysstat.Rate   // over the last sampling interval
 }
 
 func run(ctx context.Context, cfg *Config) error {
@@ -255,17 +257,6 @@ func (a *app) motionLoop(ctx context.Context) {
 	a.scenarios = sc
 	a.mu.Unlock()
 
-	topics := a.cfg.MotionTopics
-	if len(topics) == 0 {
-		for _, s := range sc {
-			topics = append(topics, s.Topic())
-		}
-		if len(topics) == 0 {
-			topics = []string{"tns1:VideoSource/MotionAlarm"}
-		}
-	}
-	log.Printf("motion: watching %s", strings.Join(topics, ", "))
-
 	hold := time.Duration(a.cfg.MotionHoldSeconds) * time.Second
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
@@ -288,6 +279,63 @@ func (a *app) motionLoop(ctx context.Context) {
 		}
 	}()
 
+	// Watch the chosen topics; a choice made on the settings page cancels
+	// the subscription and starts a new one.
+	for ctx.Err() == nil {
+		a.mu.Lock()
+		topics := a.motionTopicsLocked()
+		sub, cancel := context.WithCancel(ctx)
+		a.motionCancel = cancel
+		a.mu.Unlock()
+		log.Printf("motion: watching %s", strings.Join(topics, ", "))
+		a.watchMotion(sub, topics)
+		cancel()
+	}
+}
+
+// motionTopicsLocked is the configured topics, or every Object Analytics
+// scenario when none are chosen.
+func (a *app) motionTopicsLocked() []string {
+	if len(a.cfg.MotionTopics) > 0 {
+		return a.cfg.MotionTopics
+	}
+	var topics []string
+	for _, s := range a.scenarios {
+		topics = append(topics, s.Topic())
+	}
+	if len(topics) == 0 {
+		topics = []string{"tns1:VideoSource/MotionAlarm"}
+	}
+	return topics
+}
+
+// SetMotionTopics implements web.Backend: it saves the choice and
+// resubscribes. An empty list means every Object Analytics scenario.
+func (a *app) SetMotionTopics(topics []string) error {
+	clean := []string{}
+	for _, t := range topics {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(clean, t) {
+			clean = append(clean, t)
+		}
+	}
+	if a.cfg.saveMotionTopics != nil {
+		if err := a.cfg.saveMotionTopics(clean); err != nil {
+			return err
+		}
+	}
+	a.mu.Lock()
+	a.cfg.MotionTopics = clean
+	a.sources = map[string]bool{}
+	cancel := a.motionCancel
+	a.mu.Unlock()
+	a.setMotion(false)
+	if cancel != nil {
+		cancel()
+	}
+	return nil
+}
+
+func (a *app) watchMotion(ctx context.Context, topics []string) {
 	a.cam.Events(ctx, topics, func(e axis.Event) {
 		if !e.Known {
 			return
@@ -393,7 +441,8 @@ func (a *app) Status() web.Status {
 	for t := range a.sources {
 		st.ActiveSources = append(st.ActiveSources, t)
 	}
-	st.MotionTopics = a.cfg.MotionTopics
+	st.MotionTopics = a.motionTopicsLocked()
+	st.MotionAll = len(a.cfg.MotionTopics) == 0
 	return st
 }
 
