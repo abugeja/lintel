@@ -11,11 +11,17 @@ const ChunkSize = 0x40000 // 256 KiB, as HAP-NodeJS
 // ackTimeout frees a stream whose controller never acknowledges endOfStream.
 const ackTimeout = 12 * time.Second
 
-// OpenRequest is a controller's dataSend/open for a recording.
+// dataSend stream types.
+const (
+	TypeRecording = "ipcamera.recording"
+	TypeSnapshot  = "ipcamera.snapshot" // iOS 27 fetches tile snapshots over HDS
+)
+
+// OpenRequest is a controller's dataSend/open.
 type OpenRequest struct {
 	Conn     *Conn
 	StreamID int64
-	Type     string // "ipcamera.recording"
+	Type     string // TypeRecording or TypeSnapshot
 	Target   string // "controller"
 	Reason   string // e.g. "motion"
 	reqID    int64
@@ -96,6 +102,14 @@ func (s *SendStream) WriteFragment(b []byte, last bool) error {
 		return errorf("fragment before init")
 	}
 	return s.write("mediaFragment", b, last)
+}
+
+// WriteImage sends a JPEG on a snapshot stream as one "image" item.
+func (s *SendStream) WriteImage(jpeg []byte) error {
+	if len(jpeg) < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 {
+		return errorf("snapshot is not a JPEG")
+	}
+	return s.write("image", jpeg, true)
 }
 
 func (s *SendStream) write(dataType string, b []byte, last bool) error {

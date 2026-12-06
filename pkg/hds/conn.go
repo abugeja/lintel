@@ -233,7 +233,8 @@ func (c *Conn) handleOpen(m *message, sid int64) {
 		Conn: c, StreamID: sid, reqID: m.id,
 		Type: str(m.body["type"]), Target: str(m.body["target"]), Reason: str(m.body["reason"]),
 	}
-	if !hasSID || req.Target != "controller" || req.Type != "ipcamera.recording" {
+	if !hasSID || sid < 0 || req.Target != "controller" ||
+		(req.Type != TypeRecording && req.Type != TypeSnapshot) {
 		req.Reject(ReasonUnexpectedFailure)
 		return
 	}
