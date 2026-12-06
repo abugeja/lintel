@@ -7,7 +7,10 @@ Lintel is an [ACAP](https://developer.axis.com/acap/) application for Axis netwo
 It turns the camera into a native Apple Home camera with 4K HEVC streaming and
 Secure Video recording, with no hub, NVR, bridge or Raspberry Pi in the video path.
 
-> **Status: pre-alpha.** Nothing here works yet. See the [roadmap](docs/ROADMAP.md).
+> **Status: pre-alpha.** Everything below is implemented and unit-tested, and
+> verified against a real Axis camera, but has not been paired with a real
+> home hub yet. Remote viewing (WebRTC) is not done. See the
+> [roadmap](docs/ROADMAP.md) and [testing guide](docs/TESTING.md).
 
 ---
 
@@ -49,6 +52,39 @@ analytics, so recordings start on what AXIS Object Analytics actually sees.
   Object Analytics scenario to the HomeKit motion sensor.
 - **UI:** a settings page inside the Axis web interface: pairing QR, stream tiers,
   motion source, live status.
+
+## Run it
+
+On any machine on the same network as the camera and home hub:
+
+```sh
+go build -o lintel ./cmd/lintel
+cp lintel.example.json lintel.json   # set camera address, account, setup code
+./lintel -config lintel.json         # settings page on :8090
+```
+
+On the camera as an ACAP app:
+
+```sh
+sh acap/build.sh                     # -> build/Lintel_<version>_aarch64.eap
+```
+
+## Layout
+
+| Package | What it does |
+|---|---|
+| `pkg/hapsrv` | HAP accessory server: write-response, timed writes, events, pairing |
+| `pkg/hds` | HomeKit Data Stream: recordings and iOS 27 snapshots |
+| `pkg/opack` | Apple's OPACK encoding used by HDS |
+| `pkg/securevideo` | the iOS 27 camera services and recording management |
+| `pkg/fmp4` | HEVC fragmented MP4 the home hub accepts (`hvc1`, `prft`) |
+| `pkg/recorder` | GOP-aligned pre-buffer and clip streaming |
+| `pkg/live` | multi-tier SRTP live view |
+| `pkg/axis` | VAPIX: RTSP tiers, snapshots, events, Object Analytics |
+| `pkg/acap` | on-camera glue: D-Bus service account, app parameters |
+| `pkg/web` | the settings page |
+| `cmd/lintel` | the app |
+| `cmd/lintel-lab` | bench tools against a real camera |
 
 ## Target hardware
 

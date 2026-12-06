@@ -3,4 +3,7 @@
 *.eap
 .env
 *.local.yaml
+*.local.json
+/state/
 /lab/out/
+/lintel.exe
