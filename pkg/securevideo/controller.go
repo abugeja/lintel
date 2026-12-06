@@ -258,6 +258,11 @@ func (c *Controller) build() {
 		ch("52", hapsrv.FormatString, pr, cfg.Firmware),
 	}}
 
+	// HAP-NodeJS always publishes Protocol Information; match the verified setup.
+	protocol := &hapsrv.Service{Type: "A2", Chars: []*hapsrv.Characteristic{
+		ch("37", hapsrv.FormatString, pr, "1.1.0"),
+	}}
+
 	capabilities := &hapsrv.Service{Type: "8010", Chars: []*hapsrv.Characteristic{
 		ch("37", hapsrv.FormatString, pr, CapabilitiesVersion),
 		ch("8011", hapsrv.FormatTLV8, pr, EncodeCapabilities(cfg.Sensor, cfg.Tiers)),
@@ -386,7 +391,7 @@ func (c *Controller) build() {
 	rtp.Linked = []*hapsrv.Service{webrtc, data}
 	webrtc.Linked = []*hapsrv.Service{rtp, data}
 
-	services := []*hapsrv.Service{info, capabilities, global, motionZones, rtp, webrtc, recording, operating, data, motionSensor}
+	services := []*hapsrv.Service{info, protocol, capabilities, global, motionZones, rtp, webrtc, recording, operating, data, motionSensor}
 	if cfg.Audio != nil {
 		mic := &hapsrv.Service{Type: "112", Chars: []*hapsrv.Characteristic{
 			ch("11A", hapsrv.FormatBool, rwev, false),

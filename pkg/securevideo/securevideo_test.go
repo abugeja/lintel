@@ -297,7 +297,7 @@ func TestControllerBuildsAccessoryAndPersists(t *testing.T) {
 	for _, s := range c.Accessory().Services {
 		types[s.Type] = true
 	}
-	for _, want := range []string{"3E", "8010", "8032", "8021", "8031", "8033", "204", "21A", "129", "85", "112"} {
+	for _, want := range []string{"3E", "A2", "8010", "8032", "8021", "8031", "8033", "204", "21A", "129", "85", "112"} {
 		if !types[want] {
 			t.Errorf("missing service %s", want)
 		}
