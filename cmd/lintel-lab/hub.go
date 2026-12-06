@@ -6,13 +6,13 @@ package main
 // accessory is left unpaired for Apple Home.
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"bytes"
 	"io"
 	"log"
 	"net"
