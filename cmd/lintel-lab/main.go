@@ -19,8 +19,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "events" {
+		events()
+		return
+	}
 	if len(os.Args) < 2 || os.Args[1] != "capture" {
-		fmt.Fprintln(os.Stderr, "usage: lintel-lab capture [flags]")
+		fmt.Fprintln(os.Stderr, "usage: lintel-lab capture|events [flags]")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet("capture", flag.ExitOnError)
@@ -122,4 +126,30 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("wrote %s: %d GOPs, %d frames, %.1f s, %d bytes\n", *out, len(gops), frames, float64(t)/90000, len(file))
+}
+
+// events lists AOA scenarios and prints matching events for a while.
+func events() {
+	fs := flag.NewFlagSet("events", flag.ExitOnError)
+	host := fs.String("host", "192.168.1.151", "camera address")
+	dur := fs.Duration("t", 20*time.Second, "how long to listen")
+	_ = fs.Parse(os.Args[2:])
+	cam := &axis.Camera{Host: *host, User: os.Getenv("CAM_USER"), Password: os.Getenv("CAM_PASS")}
+	axis.Debug = log.Printf
+	ctx, cancel := context.WithTimeout(context.Background(), *dur)
+	defer cancel()
+	sc, err := cam.Scenarios(ctx)
+	if err != nil {
+		log.Printf("scenarios: %v", err)
+	}
+	for _, s := range sc {
+		fmt.Printf("scenario %d %q (%s) topic %s\n", s.ID, s.Name, s.Type, s.Topic())
+	}
+	topics := []string{"tns1:VideoSource/MotionAlarm"}
+	for _, s := range sc {
+		topics = append(topics, s.Topic())
+	}
+	cam.Events(ctx, topics, func(e axis.Event) {
+		fmt.Printf("%s %s active=%v known=%v %v\n", time.Now().Format("15:04:05"), e.Topic, e.Active, e.Known, e.Data)
+	})
 }
