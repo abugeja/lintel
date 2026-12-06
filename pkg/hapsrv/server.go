@@ -321,6 +321,7 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.store.paired() {
 			// Only one admin may pair through setup; others are added by it.
+			s.logf("pair-setup from %s refused: already paired (remove the camera in the Home app, or reset pairing, to add it again)", conn.RemoteAddr())
 			body := tlvEncode(tlvItem{tlvState, []byte{2}}, tlvItem{tlvError, []byte{tlvErrUnavailable}})
 			_ = hap.WriteResponse(rw.Writer, http.StatusOK, "application/pairing+tlv8", body)
 			return
@@ -734,7 +735,7 @@ func (s *Server) pairings(sess *Session, body []byte) (int, string, []byte) {
 func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status int, out []byte) {
 	name := func(iid uint64) string {
 		if c := s.acc.find(iid); c != nil {
-			return c.Type
+			return fmt.Sprintf("%s(%d)", c.Type, iid)
 		}
 		return fmt.Sprintf("iid%d", iid)
 	}
@@ -750,8 +751,8 @@ func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status 
 			if len(it.Value) == 0 {
 				what = "subscribe"
 			}
-			s.logf("hap %s: PUT %s %s ev=%v r=%v (%d bytes) -> %d %s", who, name(it.IID), what,
-				it.Events != nil && *it.Events, it.Response, len(it.Value), status, trim(out))
+			s.logf("hap %s: PUT %s %s ev=%v r=%v value=%s -> %d %s", who, name(it.IID), what,
+				it.Events != nil && *it.Events, it.Response, trim(it.Value), status, trim(out))
 		}
 	case req.URL.Path == "/characteristics":
 		var ids []string
@@ -760,7 +761,7 @@ func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status 
 			n, _ := strconv.ParseUint(i, 10, 64)
 			ids = append(ids, name(n))
 		}
-		s.logf("hap %s: GET %s -> %d %s", who, strings.Join(ids, ","), status, trim(out))
+		s.logf("hap %s: GET %s %s -> %d %s", who, strings.Join(ids, ","), req.URL.RawQuery, status, trim(out))
 	default:
 		s.logf("hap %s: %s %s -> %d (%d bytes)", who, req.Method, req.URL.Path, status, len(out))
 	}
