@@ -19,6 +19,10 @@ type Pairing struct {
 	ID     string `json:"id"`
 	Public []byte `json:"public"`
 	Admin  bool   `json:"admin"`
+	// Pending marks a pairing made by pair-setup that the controller has not
+	// used yet. If it never is (iOS refused the accessory after pairing),
+	// it is dropped so the accessory can be added again.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // State is everything that must survive a restart. Losing it un-pairs the
@@ -143,6 +147,31 @@ func (s *store) removePairing(id string) error {
 	}
 	s.st.Pairings = out
 	return s.saveLocked()
+}
+
+// confirm clears a pairing's pending mark.
+func (s *store) confirm(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, p := range s.st.Pairings {
+		if p.ID == id && p.Pending {
+			s.st.Pairings[i].Pending = false
+			return true, s.saveLocked()
+		}
+	}
+	return false, nil
+}
+
+// onlyPending reports whether there are pairings and all are pending.
+func (s *store) onlyPending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.st.Pairings {
+		if !p.Pending {
+			return false
+		}
+	}
+	return len(s.st.Pairings) > 0
 }
 
 // resetPairings removes every pairing (used by "Reset pairing" in the UI).

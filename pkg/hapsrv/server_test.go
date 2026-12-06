@@ -27,7 +27,9 @@ type fixture struct {
 	client *hap.Client
 }
 
-func newFixture(t *testing.T) *fixture {
+func newFixture(t *testing.T) *fixture { t.Helper(); return newFixtureWith(t, 0) }
+
+func newFixtureWith(t *testing.T, pending time.Duration) *fixture {
 	t.Helper()
 	f := &fixture{}
 
@@ -64,7 +66,7 @@ func newFixture(t *testing.T) *fixture {
 	srv, err := New(Config{
 		Name: "Lintel Test", Model: "test", Pin: testPin,
 		StatePath: filepath.Join(t.TempDir(), "state.json"),
-		Accessory: acc,
+		Accessory: acc, PendingTimeout: pending,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -212,11 +214,46 @@ func TestTimedWrite(t *testing.T) {
 	}
 }
 
-func TestSecondPairSetupRefused(t *testing.T) {
-	f := newFixture(t)
+func (f *fixture) pairAgain() error {
 	_, err := hap.Pair(fmt.Sprintf("homekit://127.0.0.1:%d?device_id=%s&pin=%s", f.srv.Port(), f.srv.DeviceID(), strings.ReplaceAll(testPin, "-", "")))
-	if err == nil {
+	return err
+}
+
+func TestSecondPairSetupRefusedOnceConfirmed(t *testing.T) {
+	f := newFixture(t)
+	if !f.srv.PairingPending() {
+		t.Fatal("a fresh pairing should be pending")
+	}
+	if code, _ := f.put(t, fmt.Sprintf(`{"characteristics":[{"aid":1,"iid":%d,"value":true}]}`, f.toggle.IID())); code != http.StatusNoContent {
+		t.Fatalf("write: %d", code)
+	}
+	if f.srv.PairingPending() {
+		t.Fatal("a write should confirm the pairing")
+	}
+	if f.pairAgain() == nil {
 		t.Fatal("second pair-setup should be refused")
+	}
+}
+
+// iOS pairs, reads /accessories, refuses the accessory and walks away: the
+// next attempt must not need a manual reset.
+func TestUnusedPairingIsReplaced(t *testing.T) {
+	f := newFixture(t)
+	if err := f.pairAgain(); err != nil {
+		t.Fatalf("retry after an unfinished pairing: %v", err)
+	}
+	if n := len(f.srv.store.snapshot().Pairings); n != 1 {
+		t.Fatalf("%d pairings, want 1", n)
+	}
+}
+
+func TestUnusedPairingExpires(t *testing.T) {
+	f := newFixtureWith(t, 2*time.Second)
+	for i := 0; f.srv.Paired(); i++ {
+		if i > 100 {
+			t.Fatal("unused pairing was not dropped")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

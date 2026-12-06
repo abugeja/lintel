@@ -155,12 +155,23 @@ function render(s, polledAt) {
   renderSystem(s);
 }
 
+// The Home app handles X-HM:// setup links on iPhone, iPad and Mac.
+const appleDevice = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+
 function renderPairing(s) {
-  body.classList.toggle('paired', !!s.paired);
-  body.classList.toggle('unpaired', !s.paired);
-  $('steps').hidden = !!s.paired;
-  $('reset-area').hidden = !s.paired;
-  if (s.paired) {
+  const pending = !!s.pairing_pending;
+  const paired = !!s.paired && !pending;
+  body.classList.toggle('paired', paired);
+  body.classList.toggle('unpaired', !paired);
+  $('steps').hidden = paired;
+  $('reset-area').hidden = !paired;
+  $('add-area').hidden = paired || !appleDevice || !s.setup_uri;
+  if (s.setup_uri) $('add-home').href = s.setup_uri;
+  if (pending) {
+    setState($('pair-state'), 'warn', 'Finishing pairing…');
+    setText('pair-hint', 'Finish adding the camera in the Home app. If it didn’t work, just try again: Lintel clears an unfinished pairing by itself.');
+    announce('pair', 'Finishing pairing');
+  } else if (paired) {
     const hub = s.sessions > 0;
     setState($('pair-state'), 'ok', 'Paired with Apple Home');
     setText('pair-hint', hub

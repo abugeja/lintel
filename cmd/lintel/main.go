@@ -409,21 +409,22 @@ func (a *app) Status() web.Status {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	st := web.Status{
-		Version:    version,
-		Name:       a.cfg.Name,
-		Pin:        a.cfg.Pin,
-		SetupURI:   a.hap.SetupURI(),
-		Paired:     a.hap.Paired(),
-		Sessions:   a.hap.Sessions(),
-		Viewers:    a.live.Active(),
-		Remote:     a.rtc.Active(),
-		Audio:      a.cfg.Audio,
-		StreamOK:   a.streamOK,
-		StreamErr:  a.streamErr,
-		Motion:     a.motion,
-		Uptime:     time.Since(a.started).Round(time.Second).String(),
-		MemoryMB:   float64(m.Sys) / (1 << 20),
-		Goroutines: runtime.NumGoroutine(),
+		Version:        version,
+		Name:           a.cfg.Name,
+		Pin:            a.cfg.Pin,
+		SetupURI:       a.hap.SetupURI(),
+		Paired:         a.hap.Paired(),
+		PairingPending: a.hap.PairingPending(),
+		Sessions:       a.hap.Sessions(),
+		Viewers:        a.live.Active(),
+		Remote:         a.rtc.Active(),
+		Audio:          a.cfg.Audio,
+		StreamOK:       a.streamOK,
+		StreamErr:      a.streamErr,
+		Motion:         a.motion,
+		Uptime:         time.Since(a.started).Round(time.Second).String(),
+		MemoryMB:       float64(m.Sys) / (1 << 20),
+		Goroutines:     runtime.NumGoroutine(),
 	}
 	if a.sys.CPUTotal > 0 {
 		sys := a.sys

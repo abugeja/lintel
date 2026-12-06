@@ -31,6 +31,9 @@ type Config struct {
 
 	// Snapshot serves /resource image requests. Optional.
 	Snapshot func(width, height int) ([]byte, error)
+	// PendingTimeout is how long a new pairing may go unused before it is
+	// dropped (default 3 minutes).
+	PendingTimeout time.Duration
 	// Debug logs every controller request and response (for first-contact
 	// troubleshooting with a home hub).
 	Debug bool
@@ -69,6 +72,9 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.Category == "" {
 		cfg.Category = hap.CategoryCamera
+	}
+	if cfg.PendingTimeout == 0 {
+		cfg.PendingTimeout = 3 * time.Minute
 	}
 	if cfg.Accessory.AID == 0 {
 		cfg.Accessory.AID = 1
@@ -136,6 +142,39 @@ func (s *Server) ResetPairing() error {
 	return nil
 }
 
+// PairingPending reports a pairing that the controller has not used yet.
+func (s *Server) PairingPending() bool { return s.store.onlyPending() }
+
+func (s *Server) dropPairings() {
+	if err := s.ResetPairing(); err != nil {
+		s.logf("reset pairing: %v", err)
+	}
+}
+
+// expirePending drops pairing id if the controller has not used it within
+// PendingTimeout, so a failed add in the Home app heals itself.
+func (s *Server) expirePending(id string) {
+	time.AfterFunc(s.cfg.PendingTimeout, func() {
+		p, ok := s.store.pairing(id)
+		if !ok || !p.Pending {
+			return
+		}
+		s.logf("controller %s never finished adding the accessory; unpaired so it can be added again", id)
+		if err := s.store.removePairing(id); err != nil {
+			s.logf("remove pairing: %v", err)
+			return
+		}
+		s.mu.Lock()
+		for sess := range s.sessions {
+			if sess.ClientID == id {
+				_ = sess.Close()
+			}
+		}
+		s.mu.Unlock()
+		s.updateTXT()
+	})
+}
+
 // Serve listens on Config.Port, advertises over mDNS and blocks until ctx ends.
 func (s *Server) Serve(ctx context.Context) error {
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", s.cfg.Port))
@@ -170,6 +209,11 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 	}()
+	for _, p := range s.store.snapshot().Pairings {
+		if p.Pending {
+			s.expirePending(p.ID) // left over from before a restart
+		}
+	}
 	s.logf("hap: listening on :%d as %s", s.Port(), s.DeviceID())
 	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
@@ -256,6 +300,12 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(rw)
 
 	if r.URL.Path == "/pair-setup" {
+		if s.store.onlyPending() {
+			// A pairing the controller never used: the last attempt failed
+			// (for example iOS refused the accessory). Let this one replace it.
+			s.logf("pair-setup from %s replaces an unfinished pairing", conn.RemoteAddr())
+			s.dropPairings()
+		}
 		if s.store.paired() {
 			// Only one admin may pair through setup; others are added by it.
 			body := tlvEncode(tlvItem{tlvState, []byte{2}}, tlvItem{tlvError, []byte{tlvErrUnavailable}})
@@ -267,12 +317,13 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 			s.logf("pair-setup from %s: %v", conn.RemoteAddr(), err)
 			return
 		}
-		if err := s.store.addPairing(Pairing{ID: id, Public: pub, Admin: true}); err != nil {
+		if err := s.store.addPairing(Pairing{ID: id, Public: pub, Admin: true, Pending: true}); err != nil {
 			s.logf("store pairing: %v", err)
 			return
 		}
-		s.logf("paired with controller %s", id)
+		s.logf("paired with controller %s; waiting for it to finish adding the accessory", id)
 		s.updateTXT()
+		s.expirePending(id)
 		return
 	}
 
@@ -325,6 +376,13 @@ func (s *Server) serveSession(sess *Session) error {
 			return err
 		}
 		status, ctype, out := s.route(sess, req, body)
+		// A controller that writes or manages pairings has accepted the
+		// accessory; reading the database alone does not count.
+		if status < 300 && (req.Method == http.MethodPut || req.Method == http.MethodPost) {
+			if ok, _ := s.store.confirm(sess.ClientID); ok {
+				s.logf("pairing with %s confirmed", sess.ClientID)
+			}
+		}
 		if s.cfg.Debug {
 			s.debugLog(sess, req, body, status, out)
 		}

@@ -407,6 +407,15 @@ main {
 .btn:hover { background: var(--surface-2); border-color: var(--ink-2); }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { cursor: progress; opacity: .7; transform: none; }
+.btn-primary {
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 10px 18px;
+  background: var(--accent); border-color: var(--accent);
+  color: oklch(22% 0.03 60); text-decoration: none;
+}
+.btn-primary:hover { background: color-mix(in oklch, var(--accent) 88%, black); border-color: transparent; }
+.btn-icon { width: 18px; height: 18px; flex: none; }
+.hint.small { font-size: .8125rem; margin: 0; }
 .btn-quiet { border-color: var(--line); color: var(--ink-2); }
 .btn-quiet:hover { color: var(--ink); }
 .btn-danger { background: var(--bad); border-color: var(--bad); color: #fff; }

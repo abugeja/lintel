@@ -31,26 +31,27 @@ type Scenario struct {
 
 // Status is what the page shows.
 type Status struct {
-	Version       string     `json:"version"`
-	Name          string     `json:"name"`
-	Pin           string     `json:"pin"`
-	SetupURI      string     `json:"setup_uri"`
-	Paired        bool       `json:"paired"`
-	Sessions      int        `json:"sessions"`
-	Viewers       int        `json:"viewers"`
-	Remote        int        `json:"remote"`
-	Audio         bool       `json:"audio"`
-	StreamOK      bool       `json:"stream_ok"`
-	StreamErr     string     `json:"stream_err,omitempty"`
-	LastFrame     string     `json:"last_frame,omitempty"`
-	Motion        bool       `json:"motion"`
-	ActiveSources []string   `json:"active_sources"`
-	MotionTopics  []string   `json:"motion_topics"` // topics being watched
-	MotionAll     bool       `json:"motion_all"`    // true: every scenario (no explicit choice)
-	Scenarios     []Scenario `json:"scenarios"`
-	Uptime        string     `json:"uptime"`
-	MemoryMB      float64    `json:"memory_mb"`
-	Goroutines    int        `json:"goroutines"`
+	Version        string     `json:"version"`
+	Name           string     `json:"name"`
+	Pin            string     `json:"pin"`
+	SetupURI       string     `json:"setup_uri"`
+	Paired         bool       `json:"paired"`
+	PairingPending bool       `json:"pairing_pending"` // paired, but the controller has not finished adding it
+	Sessions       int        `json:"sessions"`
+	Viewers        int        `json:"viewers"`
+	Remote         int        `json:"remote"`
+	Audio          bool       `json:"audio"`
+	StreamOK       bool       `json:"stream_ok"`
+	StreamErr      string     `json:"stream_err,omitempty"`
+	LastFrame      string     `json:"last_frame,omitempty"`
+	Motion         bool       `json:"motion"`
+	ActiveSources  []string   `json:"active_sources"`
+	MotionTopics   []string   `json:"motion_topics"` // topics being watched
+	MotionAll      bool       `json:"motion_all"`    // true: every scenario (no explicit choice)
+	Scenarios      []Scenario `json:"scenarios"`
+	Uptime         string     `json:"uptime"`
+	MemoryMB       float64    `json:"memory_mb"`
+	Goroutines     int        `json:"goroutines"`
 
 	// Camera load, on Linux only. CPU figures are percentages of the whole
 	// camera (all cores together = 100) over the last few seconds.
