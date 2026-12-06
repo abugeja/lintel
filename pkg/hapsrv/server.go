@@ -177,11 +177,24 @@ func (s *Server) expirePending(id string) {
 
 // Serve listens on Config.Port, advertises over mDNS and blocks until ctx ends.
 func (s *Server) Serve(ctx context.Context) error {
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", s.cfg.Port))
+	// Without a configured port, reuse the one from last time: home hubs
+	// reconnect to the address they know long before mDNS tells them a
+	// new one.
+	port := s.cfg.Port
+	if port == 0 {
+		port = s.store.snapshot().Port
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil && port != 0 && s.cfg.Port == 0 {
+		ln, err = net.Listen("tcp", ":0") // taken since: pick another
+	}
 	if err != nil {
 		return err
 	}
 	s.port.Store(int32(ln.Addr().(*net.TCPAddr).Port))
+	if err := s.store.setPort(s.Port()); err != nil {
+		return err
+	}
 
 	db, _ := json.Marshal(map[string]any{"accessories": []jsonAccessory{s.acc.toJSON(nil)}})
 	if _, err := s.store.syncConfigNumber(db); err != nil {

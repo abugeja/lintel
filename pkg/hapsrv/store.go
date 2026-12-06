@@ -34,6 +34,7 @@ type State struct {
 	ConfigNumber int       `json:"config_number"`
 	DBHash       string    `json:"db_hash"` // hash of the accessory database at ConfigNumber
 	Pairings     []Pairing `json:"pairings"`
+	Port         int       `json:"port,omitempty"` // last HAP port, reused across restarts
 }
 
 type store struct {
@@ -146,6 +147,16 @@ func (s *store) removePairing(id string) error {
 		}
 	}
 	s.st.Pairings = out
+	return s.saveLocked()
+}
+
+func (s *store) setPort(p int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.Port == p {
+		return nil
+	}
+	s.st.Port = p
 	return s.saveLocked()
 }
 

@@ -88,7 +88,18 @@ func TestRemoteViewLayersAndAudio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.Logf = t.Logf
+	// pion reports state changes from its own goroutines, possibly after the
+	// test has returned; stop forwarding logs to t by then.
+	var logMu sync.Mutex
+	testDone := false
+	srv.Logf = func(f string, a ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		if !testDone {
+			t.Logf(f, a...)
+		}
+	}
+	defer func() { logMu.Lock(); testDone = true; logMu.Unlock() }()
 	srv.OnSessions(func(int) {})
 
 	id := securevideo.NameUUID("remote")

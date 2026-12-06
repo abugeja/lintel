@@ -315,3 +315,33 @@ func TestTLVFragments(t *testing.T) {
 		t.Fatalf("fragments not joined: %d items", len(items))
 	}
 }
+
+func TestPortReusedAcrossRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	acc := func() *Accessory {
+		return &Accessory{Services: []*Service{{Type: "3E", Chars: []*Characteristic{
+			{Type: "23", Format: FormatString, Value: "x", Perms: []string{PermRead}}}}}}
+	}
+	start := func() (*Server, context.CancelFunc, chan struct{}) {
+		srv, err := New(Config{Name: "x", Model: "x", Pin: testPin, StatePath: path, Accessory: acc()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { _ = srv.Serve(ctx); close(done) }()
+		for i := 0; srv.Port() == 0 && i < 100; i++ {
+			time.Sleep(20 * time.Millisecond)
+		}
+		return srv, cancel, done
+	}
+	a, stop, done := start()
+	port := a.Port()
+	stop()
+	<-done
+	b, stop2, _ := start()
+	defer stop2()
+	if port == 0 || b.Port() != port {
+		t.Fatalf("port %d after restart, want %d", b.Port(), port)
+	}
+}
