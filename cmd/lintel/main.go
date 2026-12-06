@@ -42,6 +42,7 @@ const (
 func main() {
 	cfgPath := flag.String("config", "lintel.json", "settings file")
 	onCamera := flag.Bool("acap", false, "run as an ACAP app on the camera (settings from app parameters)")
+	debug := flag.Bool("debug", false, "log every HomeKit request (for troubleshooting)")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
@@ -63,6 +64,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	cfg.Debug = cfg.Debug || *debug
 	if err := run(ctx, cfg); err != nil {
 		log.Fatal(err)
 	}
@@ -156,6 +158,7 @@ func run(ctx context.Context, cfg *Config) error {
 		Name: cfg.Name, Model: cfg.Camera.Model, Category: "17", Pin: cfg.Pin,
 		StatePath: filepath.Join(cfg.StateDir, "hap.json"), Port: cfg.HAPPort,
 		Accessory: a.sv.Accessory(),
+		Debug:     cfg.Debug,
 		Snapshot: func(w, h int) ([]byte, error) {
 			c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()

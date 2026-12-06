@@ -42,6 +42,9 @@ type Config struct {
 
 	// FPS is the camera's capture rate (25 for 50 Hz, 30 for 60 Hz).
 	FPS int `json:"fps"`
+
+	// Debug logs every HomeKit request.
+	Debug bool `json:"debug"`
 }
 
 // acapConfig builds the configuration on the camera from the app's

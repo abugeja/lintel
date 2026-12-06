@@ -31,6 +31,9 @@ type Config struct {
 
 	// Snapshot serves /resource image requests. Optional.
 	Snapshot func(width, height int) ([]byte, error)
+	// Debug logs every controller request and response (for first-contact
+	// troubleshooting with a home hub).
+	Debug bool
 	// Logf receives diagnostic messages. Optional.
 	Logf func(format string, args ...any)
 }
@@ -309,6 +312,9 @@ func (s *Server) serveSession(sess *Session) error {
 			return err
 		}
 		status, ctype, out := s.route(sess, req, body)
+		if s.cfg.Debug {
+			s.debugLog(sess, req, body, status, out)
+		}
 		if err := s.respond(sess, status, ctype, out); err != nil {
 			return err
 		}
@@ -637,4 +643,48 @@ func (s *Server) pairings(sess *Session, body []byte) (int, string, []byte) {
 		return http.StatusOK, mime, tlvEncode(list...)
 	}
 	return fail(tlvErrUnknown)
+}
+
+// debugLog prints a request and its response, naming characteristics by
+// their type so the log reads "8053 write r=true -> 207".
+func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status int, out []byte) {
+	name := func(iid uint64) string {
+		if c := s.acc.find(iid); c != nil {
+			return c.Type
+		}
+		return fmt.Sprintf("iid%d", iid)
+	}
+	who := sess.RemoteAddr().String()
+	switch {
+	case req.URL.Path == "/characteristics" && req.Method == http.MethodPut:
+		var v struct {
+			Chars []putItem `json:"characteristics"`
+		}
+		_ = json.Unmarshal(body, &v)
+		for _, it := range v.Chars {
+			what := "write"
+			if len(it.Value) == 0 {
+				what = "subscribe"
+			}
+			s.logf("hap %s: PUT %s %s ev=%v r=%v (%d bytes) -> %d %s", who, name(it.IID), what,
+				it.Events != nil && *it.Events, it.Response, len(it.Value), status, trim(out))
+		}
+	case req.URL.Path == "/characteristics":
+		var ids []string
+		for _, id := range strings.Split(req.URL.Query().Get("id"), ",") {
+			_, i, _ := strings.Cut(id, ".")
+			n, _ := strconv.ParseUint(i, 10, 64)
+			ids = append(ids, name(n))
+		}
+		s.logf("hap %s: GET %s -> %d %s", who, strings.Join(ids, ","), status, trim(out))
+	default:
+		s.logf("hap %s: %s %s -> %d (%d bytes)", who, req.Method, req.URL.Path, status, len(out))
+	}
+}
+
+func trim(b []byte) string {
+	if len(b) > 300 {
+		return string(b[:300]) + "..."
+	}
+	return string(b)
 }
