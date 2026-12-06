@@ -1,0 +1,6 @@
+/build/
+/dist/
+*.eap
+.env
+*.local.yaml
+/lab/out/
