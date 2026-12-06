@@ -247,11 +247,26 @@ func (a *Accessory) toJSON(sess *Session) jsonAccessory {
 				MinValue: c.MinValue, MaxValue: c.MaxValue, MinStep: c.MinStep,
 				MaxLen: c.MaxLen, ValidValues: c.ValidValues,
 			}
-			// Only readable characteristics carry a value in /accessories.
-			// Callback-backed ones are not evaluated here: some have side effects.
-			if c.has(PermRead) && c.OnRead == nil {
-				if v, err := toWire(c.Format, c.Get()); err == nil {
-					jc.Value = v
+			// Every readable characteristic must carry a value in /accessories:
+			// iOS rejects the accessory ("out of compliance") otherwise.
+			// Callback-backed TLV/data characteristics are control points whose
+			// reads can have side effects (Setup Endpoints hands over a
+			// response), so they are listed empty; other callbacks just report
+			// state and are evaluated.
+			if c.has(PermRead) {
+				var v any
+				switch {
+				case c.OnRead == nil:
+					v = c.Get()
+				case c.Format == FormatTLV8 || c.Format == FormatData:
+					v = []byte{}
+				default:
+					v, _ = c.OnRead(sess)
+				}
+				if w, err := toWire(c.Format, v); err == nil && w != nil {
+					jc.Value = w
+				} else {
+					jc.Value = zeroValue(c.Format)
 				}
 			}
 			js.Chars = append(js.Chars, jc)
@@ -325,4 +340,17 @@ func fromWire(format string, v any) (any, error) {
 		}
 	}
 	return nil, errBadValue
+}
+
+// zeroValue is the empty value of a format, for readable characteristics
+// that have nothing to report yet.
+func zeroValue(format string) any {
+	switch format {
+	case FormatBool:
+		return false
+	case FormatString, FormatTLV8, FormatData:
+		return ""
+	default:
+		return 0
+	}
 }

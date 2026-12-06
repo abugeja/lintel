@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -140,9 +141,10 @@ func TestEndToEndLikeAHomeHub(t *testing.T) {
 				Type   string   `json:"type"`
 				Linked []uint64 `json:"linked"`
 				Chars  []struct {
-					IID   uint64   `json:"iid"`
-					Type  string   `json:"type"`
-					Perms []string `json:"perms"`
+					IID   uint64           `json:"iid"`
+					Type  string           `json:"type"`
+					Perms []string         `json:"perms"`
+					Value *json.RawMessage `json:"value"`
 				} `json:"characteristics"`
 			} `json:"services"`
 		} `json:"accessories"`
@@ -155,6 +157,12 @@ func TestEndToEndLikeAHomeHub(t *testing.T) {
 		svcIID[s.Type] = s.IID
 		for _, ch := range s.Chars {
 			h.ids[s.Type+"/"+ch.Type] = ch.IID
+			// iOS refuses an accessory whose readable characteristics lack a
+			// value ("Accessory out of compliance").
+			readable := slices.Contains(ch.Perms, "pr")
+			if readable != (ch.Value != nil) {
+				t.Errorf("%s/%s (iid %d) perms %v: value present = %v", s.Type, ch.Type, ch.IID, ch.Perms, ch.Value != nil)
+			}
 		}
 	}
 	for _, s := range db.Accessories[0].Services {
