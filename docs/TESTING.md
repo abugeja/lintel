@@ -11,8 +11,11 @@ and Windows allows `lintel.exe` through the firewall (accept the prompt for
 
 ```powershell
 cd C:\Users\andre\Projects\lintel
-.\lintel.exe -config lintel.local.json
+.\lintel.exe -config lintel.local.json -debug
 ```
+
+`-debug` logs every HomeKit request by characteristic type; keep it on for
+the first pairing so any rejection is visible.
 
 `lintel.local.json` (git-ignored) points at the P1468-LE and uses Front Yard
 (Object Analytics scenario 3) for motion. The settings page is at
