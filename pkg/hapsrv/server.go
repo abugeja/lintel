@@ -219,7 +219,16 @@ func (s *Server) updateTXT() {
 		return
 	}
 	s.mdnsResp = b
-	go func() { _ = b.Serve([]*mdns.ServiceEntry{entry}) }()
+	entries := []*mdns.ServiceEntry{entry}
+	go func() { _ = b.Serve(entries) }()
+	// The per-interface sockets are bound to <ip>:5353, so unicast queries to
+	// this host land on them rather than on the multicast receiver. go2rtc
+	// never reads them: answer there too, or those queries go unanswered and
+	// pile up in the socket buffers. Closing b closes these and ends the loops.
+	for _, send := range b.Sends {
+		u := &mdns.Browser{Service: b.Service, Nets: b.Nets, Sends: b.Sends, Recv: send}
+		go func() { _ = u.Serve(entries) }()
+	}
 }
 
 // handlePlain serves unencrypted requests: pairing, then the hand-off to an
