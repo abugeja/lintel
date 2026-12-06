@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
@@ -23,9 +24,27 @@ var Debug func(format string, args ...any)
 
 // Camera is one Axis device.
 type Camera struct {
-	Host     string // "192.168.1.151" or "127.0.0.1" when running on the camera
+	Host     string // "192.168.1.151", or 127.0.0.12 (VAPIX) when running on the camera
 	User     string
 	Password string
+	// RTSPHosts are tried in order for media when set (on the camera the
+	// RTSP server may only answer on 127.0.0.1); the first that works sticks.
+	RTSPHosts []string
+
+	mu       sync.Mutex
+	rtspHost string
+}
+
+func (c *Camera) mediaHosts() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.rtspHost != "" {
+		return []string{c.rtspHost}
+	}
+	if len(c.RTSPHosts) > 0 {
+		return c.RTSPHosts
+	}
+	return []string{c.Host}
 }
 
 // Tier asks the camera for one HEVC encoding.
@@ -38,7 +57,9 @@ type Tier struct {
 
 // URL returns the RTSP URL for a tier. The camera encodes each request
 // separately in hardware, so tiers cost the Pi or the ACAP nothing.
-func (c *Camera) URL(t Tier) string {
+func (c *Camera) URL(t Tier) string { return c.urlFor(c.mediaHosts()[0], t) }
+
+func (c *Camera) urlFor(host string, t Tier) string {
 	q := url.Values{}
 	q.Set("videocodec", "h265")
 	q.Set("resolution", fmt.Sprintf("%dx%d", t.Width, t.Height))
@@ -51,7 +72,7 @@ func (c *Camera) URL(t Tier) string {
 	u := url.URL{
 		Scheme:   "rtsp",
 		User:     url.UserPassword(c.User, c.Password),
-		Host:     c.Host,
+		Host:     host,
 		Path:     "/axis-media/media.amp",
 		RawQuery: q.Encode(),
 	}
@@ -71,16 +92,31 @@ type AccessUnit struct {
 // Stream plays a tier until ctx ends or the connection fails, calling fn for
 // every access unit. It returns the error that ended the stream.
 func (c *Camera) Stream(ctx context.Context, t Tier, fn func(AccessUnit)) error {
-	client := rtsp.NewClient(c.URL(t))
-	client.Transport = "tcp"
-	client.Timeout = 10 * time.Second
-	if err := client.Dial(); err != nil {
-		return fmt.Errorf("axis: dial: %w", err)
+	var client *rtsp.Conn
+	var lastErr error
+	for _, host := range c.mediaHosts() {
+		cl := rtsp.NewClient(c.urlFor(host, t))
+		cl.Transport = "tcp"
+		cl.Timeout = 10 * time.Second
+		if err := cl.Dial(); err != nil {
+			lastErr = fmt.Errorf("axis: dial %s: %w", host, err)
+			continue
+		}
+		if err := cl.Describe(); err != nil {
+			_ = cl.Close()
+			lastErr = fmt.Errorf("axis: describe %s: %w", host, err)
+			continue
+		}
+		client = cl
+		c.mu.Lock()
+		c.rtspHost = host
+		c.mu.Unlock()
+		break
+	}
+	if client == nil {
+		return lastErr
 	}
 	defer client.Close()
-	if err := client.Describe(); err != nil {
-		return fmt.Errorf("axis: describe: %w", err)
-	}
 
 	var media *core.Media
 	var codec *core.Codec

@@ -25,12 +25,13 @@ type Config struct {
 	WebAddr  string `json:"web_addr"`  // settings page, e.g. ":8090"; empty disables it
 
 	Camera struct {
-		Host     string `json:"host"` // "127.0.0.1" on the camera itself
-		User     string `json:"user"`
-		Password string `json:"password"`
-		Model    string `json:"model"`
-		Serial   string `json:"serial"`
-		Firmware string `json:"firmware"`
+		Host      string   `json:"host"`
+		RTSPHosts []string `json:"rtsp_hosts,omitempty"` // optional media hosts to try in order
+		User      string   `json:"user"`
+		Password  string   `json:"password"`
+		Model     string   `json:"model"`
+		Serial    string   `json:"serial"`
+		Firmware  string   `json:"firmware"`
 	} `json:"camera"`
 
 	// MotionTopics are VAPIX event topic filters that drive the HomeKit motion
@@ -65,6 +66,7 @@ func acapConfig(ctx context.Context) (*Config, error) {
 		WebAddr:  "127.0.0.1:8090", // reached through the camera's reverse proxy
 	}
 	c.Camera.Host = acap.VAPIXHost
+	c.Camera.RTSPHosts = []string{acap.VAPIXHost, "127.0.0.1"}
 	c.Camera.User, c.Camera.Password = user, pass
 	if info, err := acap.Info(ctx, user, pass); err == nil {
 		c.Camera.Model, c.Camera.Serial, c.Camera.Firmware = info.Model, info.Serial, info.Firmware
