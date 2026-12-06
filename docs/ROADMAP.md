@@ -7,15 +7,41 @@ Each phase ends with something you can see working in the Home app.
 - [x] Read Apple's *HKSV Open Source Compatibility Guide* (Developer Preview 1.0, 2026-06-03).
 - [x] Survey prior art: go2rtc #2343 (Go, untested on a real hub) and HAP-NodeJS #1132
       (TypeScript, verified end to end).
-- [ ] Confirm the reference camera can encode 4K + 1080p + 360p HEVC at the same time,
-      next to an existing 4K H.264 NVR stream, with Object Analytics running.
+- [x] Confirm the reference camera can encode 4K + 1080p + 360p HEVC at the same time,
+      next to an existing 4K H.264 NVR stream, with Object Analytics running
+      ([lab notes](lab/2026-12-06-tier-probe.md)).
 
 ## Phase 1: prove it on a Pi
 
 Goal: the Axis camera appears in Apple Home as a 4K HEVC Secure Video camera, served
 from a test box rather than the camera.
 
-- [ ] Fork go2rtc and rebase #2343 onto current master.
+**Decision (2026-12-06):** go2rtc #2343 is not a sound base for the new path. It mixes
+classic and new camera services on one accessory (Home shows "No Response"), records
+through CMAF upload (Apple answers 404) and writes one fragment per frame. Lintel
+implements the new services itself, modelled on the verified HAP-NodeJS #1132, and
+uses go2rtc only for pairing crypto, session encryption, HDS frame encryption, mDNS,
+RTSP and MP4 helpers.
+
+Building blocks:
+
+- [x] `pkg/opack`: OPACK encoder/decoder (HDS message format), fuzzed.
+- [x] `pkg/hapsrv`: HAP accessory server with write-response, timed writes,
+      events and pairing management, tested against go2rtc's HAP client.
+- [x] `pkg/hds`: HomeKit Data Stream server and the `dataSend` recording protocol,
+      tested against a simulated home hub.
+- [ ] `pkg/securevideo`: the new services and TLV types from Apple's guide, plus
+      recording management (selected configuration, active, audio).
+- [ ] `pkg/fmp4`: HEVC fragmented MP4 writer (`hvc1`, `prft` before each `moof`).
+- [ ] `pkg/rtp`: multi-tier SRTP sender for local live view.
+- [ ] `pkg/webrtc`: WebRTC + SFrame for remote live view.
+- [ ] `pkg/axis`: VAPIX source (RTSP tiers, event stream, snapshots).
+- [ ] `cmd/lintel`: wire it together and run it on a test box.
+
+Earlier exploration, kept for reference:
+
+- [x] Fork go2rtc and rebase #2343 onto current master
+      ([abugeja/go2rtc@lintel/hksv](https://github.com/abugeja/go2rtc/tree/lintel/hksv)).
 - [ ] Feed the three tiers straight from the camera (`videocodec=h265&resolution=…`),
       with no ffmpeg in the path.
 - [ ] Record over HDS bulk send, not CMAF direct upload. Apple currently answers
