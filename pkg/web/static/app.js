@@ -69,6 +69,8 @@ function scenarioName(topic, scenarios) {
   if (s && s.name) return s.name;
   const m = /Scenario(\d+)$/.exec(topic);
   if (m) return `Object Analytics scenario ${m[1]}`;
+  const v = /VMD\/Camera\d+Profile(\d+)$/.exec(topic);
+  if (v) return `Motion detection profile ${v[1]}`;
   if (topic.endsWith('MotionAlarm')) return 'Video motion';
   return topic;
 }

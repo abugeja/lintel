@@ -179,7 +179,8 @@ func (c *Camera) wsSession(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
-// Scenario is an AXIS Object Analytics scenario.
+// Scenario is a motion source on the camera: an AXIS Object Analytics
+// scenario, or an AXIS Video Motion Detection profile.
 type Scenario struct {
 	ID      int    `json:"id"`
 	Name    string `json:"name"`
@@ -187,10 +188,15 @@ type Scenario struct {
 	Devices []struct {
 		ID int `json:"id"`
 	} `json:"devices"`
+
+	topic string // set for sources other than AOA scenarios
 }
 
-// Topic is the event topic filter for an AOA scenario.
+// Topic is the event topic filter for the source.
 func (s Scenario) Topic() string {
+	if s.topic != "" {
+		return s.topic
+	}
 	dev := 1
 	if len(s.Devices) > 0 && s.Devices[0].ID > 0 {
 		dev = s.Devices[0].ID
@@ -198,8 +204,63 @@ func (s Scenario) Topic() string {
 	return fmt.Sprintf("tnsaxis:CameraApplicationPlatform/ObjectAnalytics/Device%dScenario%d", dev, s.ID)
 }
 
-// Scenarios lists the configured AOA scenarios.
+// Scenarios lists the camera's motion sources: Object Analytics scenarios,
+// then Video Motion Detection profiles (VMD reports any movement in its
+// area, where AOA scenarios need a line crossing or an object to linger).
+// It fails only if neither application answers.
 func (c *Camera) Scenarios(ctx context.Context) ([]Scenario, error) {
+	aoa, errAOA := c.aoaScenarios(ctx)
+	vmd, errVMD := c.vmdProfiles(ctx)
+	if errAOA != nil && errVMD != nil {
+		return nil, errAOA
+	}
+	return append(aoa, vmd...), nil
+}
+
+// vmdProfiles lists AXIS Video Motion Detection 4 profiles.
+func (c *Camera) vmdProfiles(ctx context.Context) ([]Scenario, error) {
+	body := strings.NewReader(`{"apiVersion":"1.4","method":"getConfiguration"}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://%s/local/vmd/control.cgi", c.Host), body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var out struct {
+		Data struct {
+			Profiles []struct {
+				UID    int    `json:"uid"`
+				Name   string `json:"name"`
+				Camera int    `json:"camera"`
+			} `json:"profiles"`
+		} `json:"data"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	if out.Error != nil {
+		return nil, fmt.Errorf("axis: vmd: %s", out.Error.Message)
+	}
+	var list []Scenario
+	for _, p := range out.Data.Profiles {
+		cam := max(p.Camera, 1)
+		list = append(list, Scenario{
+			ID: p.UID, Name: "Motion detection: " + p.Name, Type: "vmd",
+			topic: fmt.Sprintf("tnsaxis:CameraApplicationPlatform/VMD/Camera%dProfile%d", cam, p.UID),
+		})
+	}
+	return list, nil
+}
+
+// aoaScenarios lists the configured AOA scenarios.
+func (c *Camera) aoaScenarios(ctx context.Context) ([]Scenario, error) {
 	body := strings.NewReader(`{"apiVersion":"1.1","method":"getConfiguration"}`)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("http://%s/local/objectanalytics/control.cgi", c.Host), body)
 	if err != nil {

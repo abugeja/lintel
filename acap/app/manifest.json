@@ -9,7 +9,7 @@
       "architecture": "aarch64",
       "runMode": "respawnOnFailure",
       "runOptions": "-acap",
-      "version": "0.3.2"
+      "version": "0.3.3"
     },
     "configuration": {
       "settingPage": "index.html",
