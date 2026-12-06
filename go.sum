@@ -1,5 +1,7 @@
 github.com/AlexxIT/go2rtc v1.10.1-0.20261206042121-0762f76d259b h1:J5YMxYSvsdk4xLcskL3x5IJeEHS/2H0up8pj0NZtv6Y=
 github.com/AlexxIT/go2rtc v1.10.1-0.20261206042121-0762f76d259b/go.mod h1:BmRkBAz+ONyRzYnPqdpwNMwP23wOBM3CPzq89Tl0IFs=
+github.com/godbus/dbus/v5 v5.2.4 h1:F2gUCy++NMIxGmo9J+z5le/+ZC8W1OgeR51P4i9ZB/U=
+github.com/godbus/dbus/v5 v5.2.4/go.mod h1:3AAv2+hPq5rdnr5txxxRwiGjPXamgoIHgz9FPBfOp3c=
 github.com/google/go-cmp v0.5.9 h1:O2Tfq5qg4qc4AmwVlvv0oLiVAGB7enBSJ2x2DqQFi38=
 github.com/google/go-cmp v0.5.9/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
 github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=

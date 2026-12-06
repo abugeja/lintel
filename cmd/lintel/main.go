@@ -40,6 +40,7 @@ const (
 
 func main() {
 	cfgPath := flag.String("config", "lintel.json", "settings file")
+	onCamera := flag.Bool("acap", false, "run as an ACAP app on the camera (settings from app parameters)")
 	showVersion := flag.Bool("version", false, "print the version")
 	flag.Parse()
 	if *showVersion {
@@ -49,12 +50,18 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
 	log.SetPrefix("lintel: ")
 
-	cfg, err := loadConfig(*cfgPath)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var cfg *Config
+	var err error
+	if *onCamera {
+		cfg, err = acapConfig(ctx)
+	} else {
+		cfg, err = loadConfig(*cfgPath)
+	}
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if err := run(ctx, cfg); err != nil {
 		log.Fatal(err)
 	}
@@ -212,23 +219,25 @@ func (a *app) prebuffer(ctx context.Context, tier axis.Tier) {
 
 // motionLoop turns camera events into the HomeKit motion state.
 func (a *app) motionLoop(ctx context.Context) {
+	// Scenario names label the motion sources on the settings page.
+	c, cancel := context.WithTimeout(ctx, 15*time.Second)
+	sc, err := a.cam.Scenarios(c)
+	cancel()
+	if err != nil {
+		log.Printf("motion: listing Object Analytics scenarios: %v", err)
+	}
+	a.mu.Lock()
+	a.scenarios = sc
+	a.mu.Unlock()
+
 	topics := a.cfg.MotionTopics
 	if len(topics) == 0 {
-		c, cancel := context.WithTimeout(ctx, 15*time.Second)
-		sc, err := a.cam.Scenarios(c)
-		cancel()
-		if err != nil {
-			log.Printf("motion: listing Object Analytics scenarios: %v", err)
-		}
 		for _, s := range sc {
 			topics = append(topics, s.Topic())
 		}
 		if len(topics) == 0 {
 			topics = []string{"tns1:VideoSource/MotionAlarm"}
 		}
-		a.mu.Lock()
-		a.scenarios = sc
-		a.mu.Unlock()
 	}
 	log.Printf("motion: watching %s", strings.Join(topics, ", "))
 

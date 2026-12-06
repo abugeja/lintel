@@ -54,9 +54,9 @@ async function refresh() {
     $('reset-area').hidden = true;
   }
 
-  $('stream').textContent = s.stream_ok
-    ? `Live, last frame ${s.last_frame || 'now'} ago`
-    : (s.stream_err ? `Reconnecting: ${s.stream_err}` : 'Starting…');
+  const streamEl = $('stream');
+  streamEl.textContent = s.stream_ok ? 'Live' : (s.stream_err ? 'Reconnecting' : 'Starting…');
+  streamEl.title = s.stream_ok ? `Last frame ${s.last_frame || '0s'} ago` : (s.stream_err || '');
   $('viewers').textContent = s.viewers;
   $('sessions').textContent = s.sessions;
 

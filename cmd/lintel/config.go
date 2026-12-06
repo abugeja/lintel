@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+
+	"github.com/abugeja/lintel/pkg/acap"
 )
 
 // Config is Lintel's settings file (JSON). On the camera the ACAP writes it
@@ -34,6 +38,39 @@ type Config struct {
 
 	// FPS is the camera's capture rate (25 for 50 Hz, 30 for 60 Hz).
 	FPS int `json:"fps"`
+}
+
+// acapConfig builds the configuration on the camera from the app's
+// parameters (set on the app's settings in the Axis web interface).
+func acapConfig(ctx context.Context) (*Config, error) {
+	user, pass, err := acap.Credentials(ctx, "lintel")
+	if err != nil {
+		return nil, err
+	}
+	p, err := acap.Params(ctx, "Lintel", user, pass)
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{
+		Name:     p["Name"],
+		Pin:      p["Pin"],
+		StateDir: "localdata",
+		WebAddr:  "127.0.0.1:8090", // reached through the camera's reverse proxy
+	}
+	c.Camera.Host = acap.VAPIXHost
+	c.Camera.User, c.Camera.Password = user, pass
+	c.Camera.Model = p["Model"]
+	c.Camera.Serial = p["Serial"]
+	for _, t := range strings.Split(p["MotionTopics"], ",") {
+		if t = strings.TrimSpace(t); t != "" {
+			c.MotionTopics = append(c.MotionTopics, t)
+		}
+	}
+	if v, err := strconv.Atoi(p["FPS"]); err == nil {
+		c.FPS = v
+	}
+	c.defaults()
+	return c, c.validate()
 }
 
 func loadConfig(path string) (*Config, error) {
