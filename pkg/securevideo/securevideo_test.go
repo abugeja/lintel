@@ -391,3 +391,17 @@ func TestNameUUIDIsStable(t *testing.T) {
 		t.Fatalf("bad name uuid %s", a)
 	}
 }
+
+func TestEmptySolicitStillSeals(t *testing.T) {
+	empty, _ := readTLV(nil)
+	if !sframeRequested(empty, 1) {
+		t.Fatal("hubs send an empty solicit and still need a key")
+	}
+	var off, opt tlvWriter
+	opt.u8(1, 0)
+	off.bytes(1, opt)
+	r, _ := readTLV(off)
+	if sframeRequested(r, 1) {
+		t.Fatal("an explicit SFrame off should be honoured")
+	}
+}

@@ -53,7 +53,9 @@ func main() {
 		fmt.Println(version)
 		return
 	}
-	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
+	logs.out = os.Stderr
+	log.SetOutput(logs)
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds | log.Lmsgprefix)
 	log.SetPrefix("lintel: ")
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -132,8 +134,10 @@ func run(ctx context.Context, cfg *Config) error {
 	// slow links such as mobile data. Both are encoded by the camera.
 	a.rtc, err = webrtc.New(a.cam, webrtc.Options{
 		Layers: []webrtc.Layer{
-			{RID: "1", Tier: camTiers[tierMedium], MaxKbps: 1800},
-			{RID: "2", Tier: camTiers[tierLow], MaxKbps: 190},
+			// RIDs are the tier identifiers WebRTC Supported Video Stream
+			// Tiers advertises.
+			{RID: fmt.Sprint(tierMedium), Tier: camTiers[tierMedium], MaxKbps: 1800},
+			{RID: fmt.Sprint(tierLow), Tier: camTiers[tierLow], MaxKbps: 190},
 		},
 		Audio: cfg.Audio,
 	})
@@ -172,6 +176,7 @@ func run(ctx context.Context, cfg *Config) error {
 		Sensor: securevideo.Sensor{UUID: sensor, Width: 3840, Height: 2160,
 			Type: securevideo.SensorPrimary, Intent: securevideo.IntentMain},
 		VideoCodec: securevideo.CodecH265, VideoPayloadType: 99, Tiers: hkTiers,
+		WebRTCTiers:      hkTiers[1:], // from away: 1080p and 360p, the layers offered
 		AudioPayloadType: 110,
 		Audio: &securevideo.AudioTier{ID: 1, Bitrate: 24000, SampleRate: securevideo.SampleRate48k,
 			BitDepth: securevideo.BitDepth16, PacketTime: 20, Channels: 1},
@@ -443,6 +448,9 @@ func counters(s sysstat.Sample) string {
 	return fmt.Sprintf("cpu_total=%d cpu_busy=%d proc_cpu=%d rss_kb=%d mem_avail_kb=%d",
 		s.CPUTotal, s.CPUBusy, s.ProcCPU, s.ProcRSSKB, s.MemAvailKB)
 }
+
+// Logs implements web.LogSource.
+func (a *app) Logs(filter string) []string { return logs.Lines(filter) }
 
 // Status implements web.Backend.
 func (a *app) Status() web.Status {

@@ -119,6 +119,21 @@ func TestRemoteViewLayersAndAudio(t *testing.T) {
 	if strings.Count(offer.SDP, "m=video") != 2 {
 		t.Fatal("want one m=video per layer")
 	}
+	// The form Apple's relay accepts (HKSV3 protocol guide, "The Offer").
+	for _, want := range []string{"max-fps=25;max-br=1800000", "max-fps=15;max-br=190000",
+		"a=rtpmap:110 opus/48000\r\n", "a=fmtp:110 minptime=20;useinbandfec=0"} {
+		if !strings.Contains(offer.SDP, want) {
+			t.Fatalf("offer lacks %q:\n%s", want, offer.SDP)
+		}
+	}
+	for i, sec := range strings.Split(offer.SDP, "m=")[1:] {
+		if n := strings.Count(sec, "a=ssrc:"); n != 1 {
+			t.Fatalf("section %d has %d a=ssrc lines, want 1", i, n)
+		}
+		if !strings.Contains(sec, "sdes:mid") || !strings.Contains(sec, "rtp-stream-id") {
+			t.Fatalf("section %d lacks the mid/rid extensions", i)
+		}
+	}
 
 	hub := hubPeer(t)
 	defer hub.Close()
@@ -152,6 +167,10 @@ func TestRemoteViewLayersAndAudio(t *testing.T) {
 			if err != nil {
 				return
 			}
+			if p.Header.Extension {
+				t.Errorf("%s packet carries header extensions; Apple's viewer refuses them", tr.Kind())
+				return
+			}
 			f := d.Push(p.Payload)
 			if f == nil {
 				continue
@@ -171,7 +190,16 @@ func TestRemoteViewLayersAndAudio(t *testing.T) {
 			mu.Unlock()
 		}
 	})
-	if err := hub.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: offer.SDP}); err != nil {
+	// Apple's relay maps each stream by its section's a=ssrc. pion as a
+	// receiver would wait for RIDs on the packets instead, so hand it the
+	// offer without the simulcast lines.
+	var plain []string
+	for _, l := range strings.Split(offer.SDP, "\r\n") {
+		if !strings.HasPrefix(l, "a=rid:") && !strings.HasPrefix(l, "a=simulcast:") {
+			plain = append(plain, l)
+		}
+	}
+	if err := hub.SetRemoteDescription(pion.SessionDescription{Type: pion.SDPTypeOffer, SDP: strings.Join(plain, "\r\n")}); err != nil {
 		t.Fatalf("hub could not accept offer: %v", err)
 	}
 	ans, err := hub.CreateAnswer(nil)

@@ -8,6 +8,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -71,6 +72,11 @@ type Backend interface {
 	SetMotionTopics(topics []string) error
 }
 
+// LogSource is implemented by a backend that keeps its recent log.
+type LogSource interface {
+	Logs(filter string) []string
+}
+
 // Handler returns the page's HTTP handler.
 func Handler(b Backend) http.Handler {
 	mux := http.NewServeMux()
@@ -112,6 +118,15 @@ func Handler(b Backend) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	if ls, ok := b.(LogSource); ok {
+		mux.HandleFunc("GET /api/log", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			for _, l := range ls.Logs(r.URL.Query().Get("q")) {
+				_, _ = io.WriteString(w, l+"\n")
+			}
+		})
+	}
 	mux.HandleFunc("POST /api/motion-topics", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Lintel") != "1" {
 			http.Error(w, "forbidden", http.StatusForbidden)

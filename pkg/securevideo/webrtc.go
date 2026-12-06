@@ -106,17 +106,22 @@ func decodeSFrameKey(b []byte) (SFrameKey, error) {
 	return SFrameKey{Key: key, KID: kid}, nil
 }
 
+// sframeRequested reports whether to seal the session with SFrame. Hubs
+// write an empty solicit (no Options) and still show only sealed video, and
+// the response is the viewer's only way to learn the camera's key, so seal
+// unless the Options explicitly turn SFrame off (HKSV3 protocol guide, "The
+// Key That Goes Back With The Offer").
 func sframeRequested(r *tlvReader, typ byte) bool {
 	opts, ok := r.get(typ)
 	if !ok {
-		return false
+		return true
 	}
 	or, err := readTLV(opts)
 	if err != nil {
-		return false
+		return true
 	}
-	v, _ := or.uint(1)
-	return v != 0
+	v, ok := or.uint(1)
+	return !ok || v != 0
 }
 
 // webrtcChars builds the WebRTC Stream Management write handlers.

@@ -39,8 +39,9 @@ type Config struct {
 	VideoCodec       uint8 // CodecH265 for the secure video path
 	VideoPayloadType uint8 // e.g. 99
 	Tiers            []VideoTier
-	AudioPayloadType uint8      // e.g. 110
-	Audio            *AudioTier // nil: no microphone
+	WebRTCTiers      []VideoTier // tiers offered from away; nil: Tiers
+	AudioPayloadType uint8       // e.g. 110
+	Audio            *AudioTier  // nil: no microphone
 
 	Recording RecordingOptions
 
@@ -247,6 +248,10 @@ func (c *Controller) build() {
 	cfg := c.cfg
 	sensorUUID := cfg.Sensor.UUID[:]
 	videoTiers := EncodeVideoTiers(cfg.VideoCodec, cfg.VideoPayloadType, cfg.Tiers)
+	webrtcTiers := videoTiers
+	if len(cfg.WebRTCTiers) > 0 {
+		webrtcTiers = EncodeVideoTiers(cfg.VideoCodec, cfg.VideoPayloadType, cfg.WebRTCTiers)
+	}
 	var audioTiers []byte
 	if cfg.Audio != nil {
 		audioTiers = EncodeAudioTiers(cfg.AudioPayloadType, *cfg.Audio)
@@ -314,7 +319,7 @@ func (c *Controller) build() {
 		activeSessions,
 	}, c.webrtcChars()...)
 	webrtcChars = append(webrtcChars,
-		ch("8059", hapsrv.FormatTLV8, prev, videoTiers),
+		ch("8059", hapsrv.FormatTLV8, prev, webrtcTiers),
 		ch("805A", hapsrv.FormatTLV8, prev, audioTiers),
 	)
 	webrtc := &hapsrv.Service{Type: "8033", Chars: webrtcChars}

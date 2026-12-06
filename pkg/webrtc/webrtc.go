@@ -90,6 +90,12 @@ type session struct {
 	cancel  context.CancelFunc
 	timer   *time.Timer
 	started bool
+	epoch   time.Time // the session's media clock starts here
+}
+
+// clockNow is the session's shared media clock at rate Hz.
+func (ss *session) clockNow(rate float64) uint32 {
+	return uint32(time.Since(ss.epoch).Seconds() * rate)
 }
 
 // New returns a remote viewing server.
@@ -101,8 +107,7 @@ func New(src Source, opts Options) (*Server, error) {
 	fb := []pion.RTCPFeedback{{Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "ccm", Parameter: "fir"}}
 	if err := m.RegisterCodec(pion.RTPCodecParameters{
 		RTPCodecCapability: pion.RTPCodecCapability{
-			MimeType: pion.MimeTypeH265, ClockRate: 90000,
-			SDPFmtpLine: "profile-id=1;tier-flag=0;level-id=153;tx-mode=SRST", RTCPFeedback: fb,
+			MimeType: pion.MimeTypeH265, ClockRate: 90000, RTCPFeedback: fb,
 		},
 		PayloadType: videoPT,
 	}, pion.RTPCodecTypeVideo); err != nil {
@@ -111,17 +116,20 @@ func New(src Source, opts Options) (*Server, error) {
 	if err := m.RegisterCodec(pion.RTPCodecParameters{
 		RTPCodecCapability: pion.RTPCodecCapability{
 			MimeType: pion.MimeTypeOpus, ClockRate: 48000, Channels: 2,
-			SDPFmtpLine: "minptime=20;useinbandfec=1;stereo=0;sprop-stereo=0",
+			SDPFmtpLine: "minptime=20;useinbandfec=0",
 		},
 		PayloadType: audioPT,
 	}, pion.RTPCodecTypeAudio); err != nil {
 		return nil, err
 	}
-	// MID and RID let the relay map each SSRC to its layer. pion does not
-	// stamp them for single-rid senders, so Lintel does (see run).
-	for _, uri := range []string{sdp.SDESMidURI, sdp.SDESRTPStreamIDURI} {
-		if err := m.RegisterHeaderExtension(pion.RTPHeaderExtensionCapability{URI: uri}, pion.RTPCodecTypeVideo); err != nil {
-			return nil, err
+	// Every section lists MID and RID, but no packet may carry them: with a
+	// stream ID on its packets, Apple's viewer refuses every video packet
+	// (HKSV3 protocol guide, "Sending The Picture").
+	for _, kind := range []pion.RTPCodecType{pion.RTPCodecTypeVideo, pion.RTPCodecTypeAudio} {
+		for _, uri := range []string{sdp.SDESMidURI, sdp.SDESRTPStreamIDURI} {
+			if err := m.RegisterHeaderExtension(pion.RTPHeaderExtensionCapability{URI: uri}, kind); err != nil {
+				return nil, err
+			}
 		}
 	}
 	reg := &interceptor.Registry{}
@@ -187,7 +195,7 @@ func (s *Server) SolicitOffer(id securevideo.UUID, useSFrame bool) (securevideo.
 		return securevideo.Offer{}, err
 	}
 
-	ss := &session{id: id, pc: pc}
+	ss := &session{id: id, pc: pc, epoch: time.Now()}
 	for _, l := range s.opts.Layers {
 		track, err := pion.NewTrackLocalStaticRTP(pion.RTPCodecCapability{MimeType: pion.MimeTypeH265, ClockRate: 90000},
 			"video"+l.RID, "lintel", pion.WithRTPStreamID(l.RID))
@@ -259,7 +267,7 @@ func (s *Server) SolicitOffer(id securevideo.UUID, useSFrame bool) (securevideo.
 	})
 	s.mu.Unlock()
 
-	out := securevideo.Offer{SDP: addLayers(pc.LocalDescription().SDP, ss.layers)}
+	out := securevideo.Offer{SDP: appleSDP(addLayers(pc.LocalDescription().SDP, ss.layers))}
 	if ss.key != nil {
 		out.SFrame = &securevideo.SFrameKey{Key: ss.key, KID: senderKID}
 	}
@@ -422,25 +430,19 @@ func (s *Server) protector(ss *session, ssrc uint32, suite sframe.Suite) (func([
 	return snd.Protect, nil
 }
 
-// simulcastIDs returns the negotiated MID and RID header extension ids (0 if
-// the remote did not accept them).
-func simulcastIDs(snd *pion.RTPSender) (midID, ridID uint8) {
-	for _, e := range snd.GetParameters().HeaderExtensions {
-		switch e.URI {
-		case sdp.SDESMidURI:
-			midID = uint8(e.ID)
-		case sdp.SDESRTPStreamIDURI:
-			ridID = uint8(e.ID)
-		}
-	}
-	return
-}
-
 // clock keeps RTP timestamps increasing across camera reconnects.
 type clock struct {
 	offset, last uint32
 	have         bool
 	step         uint32
+}
+
+// anchor maps pts to the timestamp want (keeping timestamps rising).
+func (c *clock) anchor(pts, want uint32) {
+	c.offset = want - pts
+	if c.have && int32(want-c.last) <= 0 {
+		c.offset += c.last - want + c.step
+	}
 }
 
 func (c *clock) next(pts uint32) uint32 {
@@ -454,17 +456,24 @@ func (c *clock) next(pts uint32) uint32 {
 }
 
 func (s *Server) runVideo(ctx context.Context, ss *session, l *layer, protect func([]byte) []byte) {
-	midID, ridID := simulcastIDs(l.sender)
 	var seq uint16
 	clk := clock{step: 3600}
 	for ctx.Err() == nil {
 		gotKey := false
+		anchored := false
 		err := s.src.Stream(ctx, l.Tier, func(au axis.AccessUnit) {
 			if !gotKey {
 				if !isKeyframe(au.AVCC) {
 					return
 				}
 				gotKey = true
+			}
+			// Every tier shares one RTP clock: each source's timestamps are
+			// anchored to the session's wall clock, so one moment carries one
+			// timestamp on every tier.
+			if !anchored {
+				clk.anchor(au.PTS, ss.clockNow(90000))
+				anchored = true
 			}
 			ts := clk.next(au.PTS)
 			payloads := sframe.Packetize(protect(au.AVCC), maxPayload)
@@ -473,12 +482,6 @@ func (s *Server) runVideo(ctx context.Context, ss *session, l *layer, protect fu
 					Version: 2, PayloadType: videoPT, SequenceNumber: seq,
 					Timestamp: ts, Marker: i == len(payloads)-1,
 				}, Payload: p}
-				if midID != 0 && l.mid != "" {
-					_ = pkt.Header.SetExtension(midID, []byte(l.mid))
-				}
-				if ridID != 0 {
-					_ = pkt.Header.SetExtension(ridID, []byte(l.RID))
-				}
 				seq++
 				if err := l.track.WriteRTP(pkt); err != nil {
 					return
@@ -581,4 +584,25 @@ func addLayers(sdpText string, layers []*layer) string {
 func ridLine(l *layer) string {
 	return fmt.Sprintf("a=rid:%s send max-width=%d;max-height=%d;max-fps=%d;max-br=%d",
 		l.RID, l.Tier.Width, l.Tier.Height, l.Tier.FPS, l.MaxKbps*1000)
+}
+
+// appleSDP adjusts pion's offer to the form Apple's relay accepts (HKSV3
+// protocol guide, "The Offer"): Opus written opus/48000 with
+// minptime=20;useinbandfec=0, and exactly one a=ssrc line per section.
+func appleSDP(sdpText string) string {
+	lines := strings.Split(strings.TrimRight(sdpText, "\r\n"), "\r\n")
+	out := lines[:0]
+	for _, l := range lines {
+		if strings.HasPrefix(l, "a=rtpmap:") && strings.HasSuffix(l, " opus/48000/2") {
+			l = strings.TrimSuffix(l, "/2")
+		}
+		if strings.HasPrefix(l, "a=ssrc:") && !strings.Contains(l, " cname:") {
+			continue
+		}
+		if strings.HasPrefix(l, "a=ssrc-group:") {
+			continue
+		}
+		out = append(out, l)
+	}
+	return strings.Join(out, "\r\n") + "\r\n"
 }
