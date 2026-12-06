@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -47,7 +50,11 @@ func acapConfig(ctx context.Context) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := acap.Params(ctx, "Lintel", user, pass)
+	// The parameter group follows the app name; accept either spelling.
+	p, err := acap.Params(ctx, "lintel", user, pass)
+	if err != nil || len(p) == 0 {
+		p, err = acap.Params(ctx, "Lintel", user, pass)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -59,8 +66,14 @@ func acapConfig(ctx context.Context) (*Config, error) {
 	}
 	c.Camera.Host = acap.VAPIXHost
 	c.Camera.User, c.Camera.Password = user, pass
-	c.Camera.Model = p["Model"]
-	c.Camera.Serial = p["Serial"]
+	if info, err := acap.Info(ctx, user, pass); err == nil {
+		c.Camera.Model, c.Camera.Serial, c.Camera.Firmware = info.Model, info.Serial, info.Firmware
+	}
+	if c.Pin == "" {
+		if c.Pin, err = storedPin(c.StateDir); err != nil {
+			return nil, err
+		}
+	}
 	for _, t := range strings.Split(p["MotionTopics"], ",") {
 		if t = strings.TrimSpace(t); t != "" {
 			c.MotionTopics = append(c.MotionTopics, t)
@@ -71,6 +84,35 @@ func acapConfig(ctx context.Context) (*Config, error) {
 	}
 	c.defaults()
 	return c, c.validate()
+}
+
+// storedPin returns the setup code kept in dir, creating a random one the
+// first time, so a camera never ships with a guessable default code.
+func storedPin(dir string) (string, error) {
+	path := filepath.Join(dir, "pin")
+	if b, err := os.ReadFile(path); err == nil {
+		return strings.TrimSpace(string(b)), nil
+	}
+	pin := randomPin()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return pin, os.WriteFile(path, []byte(pin+"\n"), 0o600)
+}
+
+// randomPin returns an 8-digit setup code that HomeKit accepts (not trivial).
+func randomPin() string {
+	bad := map[string]bool{"00000000": true, "11111111": true, "22222222": true, "33333333": true,
+		"44444444": true, "55555555": true, "66666666": true, "77777777": true, "88888888": true,
+		"99999999": true, "12345678": true, "87654321": true}
+	for {
+		var b [4]byte
+		_, _ = rand.Read(b[:])
+		d := fmt.Sprintf("%08d", binary.BigEndian.Uint32(b[:])%100000000)
+		if !bad[d] {
+			return d[:3] + "-" + d[3:5] + "-" + d[5:]
+		}
+	}
 }
 
 func loadConfig(path string) (*Config, error) {

@@ -14,6 +14,7 @@ package acap
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -84,4 +85,37 @@ func parseParams(r io.Reader, prefix string) (map[string]string, error) {
 		out[strings.TrimPrefix(k, prefix)] = v
 	}
 	return out, sc.Err()
+}
+
+// DeviceInfo is the camera's identity from basicdeviceinfo.cgi.
+type DeviceInfo struct {
+	Model    string `json:"ProdNbr"`
+	Serial   string `json:"SerialNumber"`
+	Firmware string `json:"Version"`
+}
+
+// Info reads the camera's model, serial number and firmware version.
+func Info(ctx context.Context, user, password string) (DeviceInfo, error) {
+	body := strings.NewReader(`{"apiVersion":"1.0","method":"getAllProperties"}`)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+VAPIXHost+"/axis-cgi/basicdeviceinfo.cgi", body)
+	if err != nil {
+		return DeviceInfo{}, err
+	}
+	req.SetBasicAuth(user, password)
+	req.Header.Set("Content-Type", "application/json")
+	c := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	res, err := c.Do(req)
+	if err != nil {
+		return DeviceInfo{}, err
+	}
+	defer res.Body.Close()
+	var out struct {
+		Data struct {
+			PropertyList DeviceInfo `json:"propertyList"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return DeviceInfo{}, err
+	}
+	return out.Data.PropertyList, nil
 }

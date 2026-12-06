@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.8.0",
+  "acapPackageConf": {
+    "setup": {
+      "appName": "lintel",
+      "friendlyName": "Lintel",
+      "vendor": "Lintel",
+      "embeddedSdkVersion": "3.0",
+      "architecture": "aarch64",
+      "runMode": "respawnOnFailure",
+      "runOptions": "-acap",
+      "version": "0.1.0"
+    },
+    "configuration": {
+      "settingPage": "index.html",
+      "paramConfig": [
+        { "name": "Name", "default": "Front Camera", "type": "string" },
+        { "name": "Pin", "default": "", "type": "string" },
+        { "name": "MotionTopics", "default": "", "type": "string" },
+        { "name": "FPS", "default": "25", "type": "string" }
+      ],
+      "reverseProxy": [
+        { "apiPath": "ui", "target": "http://localhost:8090", "access": "admin" }
+      ]
+    }
+  },
+  "resources": {
+    "dbus": {
+      "requiredMethods": ["com.axis.HTTPConf1.VAPIXServiceAccounts1.GetCredentials"]
+    }
+  }
+}
