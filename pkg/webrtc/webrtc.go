@@ -64,7 +64,6 @@ type session struct {
 	timer   *time.Timer
 	started bool
 	sender  *pion.RTPSender
-	mid     string
 }
 
 // simulcastIDs returns the negotiated MID and RID header extension ids (0 if

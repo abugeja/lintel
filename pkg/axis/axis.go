@@ -111,7 +111,8 @@ func (c *Camera) Stream(ctx context.Context, t Tier, fn func(AccessUnit)) error 
 		au := append([]byte(nil), p.Payload...)
 		fn(AccessUnit{AVCC: au, PTS: p.Timestamp, Received: time.Now(), VPS: vps, SPS: sps, PPS: pps})
 	})
-	sender.HandleRTP(track)
+	sender.WithParent(track)
+	sender.Start()
 	defer sender.Close()
 
 	if err := client.Play(); err != nil {

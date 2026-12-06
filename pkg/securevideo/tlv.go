@@ -33,13 +33,6 @@ func (w *tlvWriter) u16(typ byte, v uint16) { w.bytes(typ, binary.LittleEndian.A
 func (w *tlvWriter) u32(typ byte, v uint32) { w.bytes(typ, binary.LittleEndian.AppendUint32(nil, v)) }
 func (w *tlvWriter) u64(typ byte, v uint64) { w.bytes(typ, binary.LittleEndian.AppendUint64(nil, v)) }
 func (w *tlvWriter) str(typ byte, v string) { w.bytes(typ, []byte(v)) }
-func (w *tlvWriter) bool(typ byte, v bool) {
-	if v {
-		w.u8(typ, 1)
-	} else {
-		w.u8(typ, 0)
-	}
-}
 
 // list writes each entry with the same type, separated by "00 00".
 func (w *tlvWriter) list(typ byte, entries [][]byte) {

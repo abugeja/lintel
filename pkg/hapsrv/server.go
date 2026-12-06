@@ -291,7 +291,7 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 		sess.finish()
 	}()
 
-	if err := s.serveSession(sess); err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
+	if err := s.serveSession(sess); !errors.Is(err, io.EOF) && !errors.Is(err, net.ErrClosed) {
 		s.logf("session %s: %v", conn.RemoteAddr(), err)
 	}
 }

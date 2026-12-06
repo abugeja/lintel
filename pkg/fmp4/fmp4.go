@@ -36,7 +36,6 @@ type Sample struct {
 
 type box struct{ b []byte }
 
-func (x *box) u8(v uint8)   { x.b = append(x.b, v) }
 func (x *box) u16(v uint16) { x.b = binary.BigEndian.AppendUint16(x.b, v) }
 func (x *box) u32(v uint32) { x.b = binary.BigEndian.AppendUint32(x.b, v) }
 func (x *box) u64(v uint64) { x.b = binary.BigEndian.AppendUint64(x.b, v) }
