@@ -7,6 +7,11 @@
 A lintel is the beam over a doorway. Lintel is a single Go binary that runs on the camera as an
 [ACAP](https://developer.axis.com/acap/) app, or on a PC pointed at the camera.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dark.png">
+  <img src="docs/screenshots/overview.png" width="800" alt="Lintel's settings page: the camera is paired with Apple Home, and the last motion event was saved to iCloud as a 13 second clip">
+</picture>
+
 ## Contents
 
 - [What it does](#what-it-does)
@@ -411,6 +416,16 @@ Four tabs:
   their outcomes.
 - **Video:** the stream tiers as the camera encodes them (read-only).
 - **System:** **Remove from Apple Home**; camera CPU and memory, Lintel CPU and memory, uptime.
+
+| Before pairing | Motion | On a phone |
+|---|---|---|
+| <img src="docs/screenshots/pairing.png" width="320" alt="Pairing: QR code, setup code with a Copy button, and three steps for the Home app"> | <img src="docs/screenshots/motion.png" width="320" alt="Motion tab: the scenarios reported to Apple Home, and recent motion events with what Apple Home did with each"> | <img src="docs/screenshots/mobile.png" width="150" alt="The Overview tab on a phone"> |
+
+| Video | System |
+|---|---|
+| <img src="docs/screenshots/video.png" width="400" alt="Video tab: the stream tiers the camera encodes"> | <img src="docs/screenshots/system.png" width="400" alt="System tab: remove from Apple Home, camera and Lintel CPU and memory"> |
+
+Screenshots use a made-up setup code and a placeholder in place of the camera picture.
 
 Pairing is guarded the HomeKit way: one pair-setup at a time, a growing delay after 10 wrong setup
 codes, and none at all after 100 until Lintel restarts or pairing is reset.
