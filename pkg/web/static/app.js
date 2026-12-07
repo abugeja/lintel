@@ -306,7 +306,7 @@ function outcome(e, s, now) {
   }
   if (!ended) return ['active', 'Motion now · told Apple Home'];
   if (!s.paired) return [null, 'Not sent: not paired with Apple Home'];
-  if (!s.sessions) return ['warn', 'Not recorded: no home hub connected'];
+  if (e.no_hub || !s.sessions) return ['warn', 'Not recorded: no home hub was connected'];
   if (since < 30 * 1000) return [null, 'Waiting for the home hub…'];
   return ['warn', 'The home hub didn’t respond'];
 }

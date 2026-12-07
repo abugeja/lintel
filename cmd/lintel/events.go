@@ -15,6 +15,7 @@ const maxEvents = 10
 type event struct {
 	start, end time.Time
 	sources    []string
+	noHub      bool   // no home hub was connected when motion began
 	verdict    string // "", "record" or "skip"
 	upload     string // "", "uploading", "uploaded" or "failed"
 	uploadErr  string
@@ -50,7 +51,7 @@ func (a *app) motionEventLocked(active bool) {
 	}
 	switch {
 	case active && cur == nil:
-		cur = &event{start: now}
+		cur = &event{start: now, noHub: a.hap != nil && a.hap.Sessions() == 0}
 		a.events = append(a.events, cur)
 		if len(a.events) > maxEvents {
 			a.events = a.events[len(a.events)-maxEvents:]
@@ -114,6 +115,7 @@ func (a *app) eventsLocked() []web.Event {
 			Upload:      e.upload,
 			UploadErr:   e.uploadErr,
 			ClipSeconds: e.clip.Seconds(),
+			NoHub:       e.noHub,
 		}
 		if !e.end.IsZero() {
 			we.End = e.end.UTC().Format(time.RFC3339)

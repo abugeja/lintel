@@ -84,6 +84,7 @@ type Event struct {
 	Upload      string   `json:"upload"`        // "", "uploading", "uploaded" or "failed"
 	UploadErr   string   `json:"upload_err,omitempty"`
 	ClipSeconds float64  `json:"clip_seconds,omitempty"`
+	NoHub       bool     `json:"no_hub,omitempty"` // no home hub was connected when it began
 }
 
 // Backend is implemented by the app.
