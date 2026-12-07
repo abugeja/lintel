@@ -1,7 +1,8 @@
-# Builds lintel_<version>_aarch64.eap for ARTPEC-8 cameras on AXIS OS 12.
+# Builds lintel_<version>_aarch64.eap for ARTPEC-8 cameras on AXIS OS 12.10+.
 #   docker build -f acap/Dockerfile -t lintel-acap .
 #   docker cp $(docker create lintel-acap):/opt/app ./build
-ARG SDK_VERSION=12.9.0
+# Manifest schema v2 (needed for Axis's signing service) needs SDK 12.10 or later.
+ARG SDK_VERSION=12.10.0
 
 FROM golang:1-bookworm AS go
 WORKDIR /src
@@ -17,4 +18,11 @@ COPY acap/app /opt/app/
 COPY LICENSE /opt/app/LICENSE
 COPY --from=go /out/lintel /opt/app/lintel
 WORKDIR /opt/app
+# The signing service needs "vendor" to be the email of the Axis account that
+# signs; it is given here at build time so it never sits in the repository.
+ARG ACAP_VENDOR=
+RUN if [ -n "$ACAP_VENDOR" ]; then \
+      sed -i "s|\"vendor\": \"Lintel\"|\"vendor\": \"$ACAP_VENDOR\"|" manifest.json && \
+      grep -q "\"vendor\": \"$ACAP_VENDOR\"" manifest.json; \
+    fi
 RUN . /opt/axis/acapsdk/environment-setup* && acap-build ./
