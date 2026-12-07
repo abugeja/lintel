@@ -55,7 +55,21 @@ type Server struct {
 	mdnsMu   sync.Mutex
 	mdnsOn   bool
 	mdnsResp *mdns.Browser
+
+	// Guessing the setup code: one pair-setup at a time, a growing delay
+	// after backoffAfter failures, none at all after maxSetupFailures until
+	// a restart or a pairing reset (HAP: at most 100 attempts).
+	setupMu    sync.Mutex
+	failMu     sync.Mutex
+	setupFails int
+	nextSetup  time.Time
 }
+
+const (
+	maxSetupFailures = 100
+	backoffAfter     = 10
+	maxBackoff       = time.Minute
+)
 
 // New prepares a server. Call Serve to start it.
 func New(cfg Config) (*Server, error) {
@@ -133,6 +147,9 @@ func (s *Server) ResetPairing() error {
 	if err := s.store.resetPairings(); err != nil {
 		return err
 	}
+	s.failMu.Lock()
+	s.setupFails, s.nextSetup = 0, time.Time{}
+	s.failMu.Unlock()
 	s.mu.Lock()
 	for sess := range s.sessions {
 		_ = sess.Close()
@@ -144,6 +161,31 @@ func (s *Server) ResetPairing() error {
 
 // PairingPending reports a pairing that the controller has not used yet.
 func (s *Server) PairingPending() bool { return s.store.onlyPending() }
+
+// setupAllowed reports whether a pair-setup may run now, or the TLV error to
+// refuse it with and why.
+func (s *Server) setupAllowed() (byte, string) {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	if s.setupFails >= maxSetupFailures {
+		return tlvErrMaxTries, fmt.Sprintf("%d failed attempts; restart Lintel or reset pairing to allow more", s.setupFails)
+	}
+	if wait := time.Until(s.nextSetup); wait > 0 {
+		return tlvErrBackoff, fmt.Sprintf("%d failed attempts; next allowed in %s", s.setupFails, wait.Round(time.Second))
+	}
+	return 0, ""
+}
+
+// setupFailed counts a failed pair-setup (most often a wrong setup code).
+func (s *Server) setupFailed() {
+	s.failMu.Lock()
+	defer s.failMu.Unlock()
+	s.setupFails++
+	if n := s.setupFails - backoffAfter; n >= 0 {
+		d := time.Second << min(n, 6)
+		s.nextSetup = time.Now().Add(min(d, maxBackoff))
+	}
+}
 
 func (s *Server) dropPairings() {
 	if err := s.ResetPairing(); err != nil {
@@ -313,23 +355,43 @@ func (s *Server) handlePlain(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(rw)
 
 	if r.URL.Path == "/pair-setup" {
-		if s.store.onlyPending() {
-			// A pairing the controller never used: the last attempt failed
-			// (for example iOS refused the accessory). Let this one replace it.
-			s.logf("pair-setup from %s replaces an unfinished pairing", conn.RemoteAddr())
-			s.dropPairings()
+		refuse := func(code byte) {
+			body := tlvEncode(tlvItem{tlvState, []byte{2}}, tlvItem{tlvError, []byte{code}})
+			_ = hap.WriteResponse(rw.Writer, http.StatusOK, "application/pairing+tlv8", body)
 		}
-		if s.store.paired() {
+		// A pairing the controller never used means the last attempt
+		// failed (for example iOS refused the accessory): a new pair-setup
+		// may replace it, but only once it succeeds.
+		replacing := s.store.onlyPending()
+		if s.store.paired() && !replacing {
 			// Only one admin may pair through setup; others are added by it.
 			s.logf("pair-setup from %s refused: already paired (remove the camera in the Home app, or reset pairing, to add it again)", conn.RemoteAddr())
-			body := tlvEncode(tlvItem{tlvState, []byte{2}}, tlvItem{tlvError, []byte{tlvErrUnavailable}})
-			_ = hap.WriteResponse(rw.Writer, http.StatusOK, "application/pairing+tlv8", body)
+			refuse(tlvErrUnavailable)
+			return
+		}
+		if !s.setupMu.TryLock() {
+			s.logf("pair-setup from %s refused: another pairing is in progress", conn.RemoteAddr())
+			refuse(tlvErrBusy)
+			return
+		}
+		defer s.setupMu.Unlock()
+		if code, why := s.setupAllowed(); code != 0 {
+			s.logf("pair-setup from %s refused: %s", conn.RemoteAddr(), why)
+			refuse(code)
 			return
 		}
 		id, pub, err := s.hap.PairSetup(r, rw)
 		if err != nil {
+			s.setupFailed()
 			s.logf("pair-setup from %s: %v", conn.RemoteAddr(), err)
 			return
+		}
+		s.failMu.Lock()
+		s.setupFails, s.nextSetup = 0, time.Time{}
+		s.failMu.Unlock()
+		if replacing && s.store.onlyPending() {
+			s.logf("pair-setup from %s replaces an unfinished pairing", conn.RemoteAddr())
+			s.dropPairings()
 		}
 		if err := s.store.addPairing(Pairing{ID: id, Public: pub, Admin: true, Pending: true}); err != nil {
 			s.logf("store pairing: %v", err)

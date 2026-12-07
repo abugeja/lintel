@@ -71,6 +71,7 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	cfg.Debug = cfg.Debug || *debug
+	cfg.onCamera = *onCamera
 	if err := run(ctx, cfg); err != nil {
 		log.Fatal(err)
 	}
@@ -249,7 +250,10 @@ func run(ctx context.Context, cfg *Config) error {
 	start("motion", func() error { a.motionLoop(ctx); return nil })
 	start("sysstat", func() error { a.sampleLoop(ctx); return nil })
 	if cfg.WebAddr != "" {
-		start("web", func() error { return web.Serve(ctx, cfg.WebAddr, a) })
+		// On the camera the Axis reverse proxy authenticates every request;
+		// on a PC nothing does, so refuse DNS-rebound host names.
+		opts := web.Options{CheckHost: !cfg.onCamera, Hosts: cfg.WebHosts}
+		start("web", func() error { return web.Serve(ctx, cfg.WebAddr, a, opts) })
 	}
 	wg.Wait()
 	return nil

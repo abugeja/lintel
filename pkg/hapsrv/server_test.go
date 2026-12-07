@@ -242,8 +242,11 @@ func TestUnusedPairingIsReplaced(t *testing.T) {
 	if err := f.pairAgain(); err != nil {
 		t.Fatalf("retry after an unfinished pairing: %v", err)
 	}
-	if n := len(f.srv.store.snapshot().Pairings); n != 1 {
-		t.Fatalf("%d pairings, want 1", n)
+	for i := 0; len(f.srv.store.snapshot().Pairings) != 1; i++ {
+		if i > 100 {
+			t.Fatalf("%d pairings, want 1", len(f.srv.store.snapshot().Pairings))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -343,5 +346,60 @@ func TestPortReusedAcrossRestart(t *testing.T) {
 	defer stop2()
 	if port == 0 || b.Port() != port {
 		t.Fatalf("port %d after restart, want %d", b.Port(), port)
+	}
+}
+
+func (f *fixture) pairWith(pin string) error {
+	_, err := hap.Pair(fmt.Sprintf("homekit://127.0.0.1:%d?device_id=%s&pin=%s", f.srv.Port(), f.srv.DeviceID(), pin))
+	return err
+}
+
+// Guessing the setup code: wrong codes leave an unfinished pairing alone,
+// and after backoffAfter failures even the right code must wait.
+func TestWrongSetupCodesBackOff(t *testing.T) {
+	f := newFixture(t)
+	for i := 0; i < backoffAfter; i++ {
+		if f.pairWith("11122333") == nil {
+			t.Fatal("a wrong setup code paired")
+		}
+	}
+	if !f.srv.PairingPending() {
+		t.Fatal("failed attempts must not drop the unfinished pairing")
+	}
+	if f.pairAgain() == nil {
+		t.Fatal("the right code should wait out the backoff")
+	}
+	f.srv.failMu.Lock()
+	n := f.srv.setupFails
+	f.srv.nextSetup = time.Time{} // skip the wait
+	f.srv.failMu.Unlock()
+	if n != backoffAfter {
+		t.Fatalf("%d failures counted, want %d (a refused attempt is not a guess)", n, backoffAfter)
+	}
+	if err := f.pairAgain(); err != nil {
+		t.Fatalf("after the wait: %v", err)
+	}
+	// The accessory stores the pairing after its last pair-setup reply.
+	for i := 0; len(f.srv.store.snapshot().Pairings) != 1; i++ {
+		if i > 100 {
+			t.Fatalf("%d pairings, want 1", len(f.srv.store.snapshot().Pairings))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestSetupRefusedAfterMaxTries(t *testing.T) {
+	f := newFixture(t)
+	f.srv.failMu.Lock()
+	f.srv.setupFails = maxSetupFailures
+	f.srv.failMu.Unlock()
+	if f.pairAgain() == nil {
+		t.Fatal("pair-setup allowed after the maximum failures")
+	}
+	if err := f.srv.ResetPairing(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pairAgain(); err != nil {
+		t.Fatalf("a pairing reset should allow pair-setup again: %v", err)
 	}
 }

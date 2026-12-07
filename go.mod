@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/AlexxIT/go2rtc v1.10.1-0.20261206042121-0762f76d259b
 	github.com/godbus/dbus/v5 v5.2.4
-	github.com/gorilla/websocket v1.5.3
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/icholy/digest v1.2.1
 	github.com/pion/interceptor v0.1.53
 	github.com/pion/rtp v1.10.6

@@ -23,7 +23,12 @@ type Config struct {
 	Pin      string `json:"pin"`       // HomeKit setup code, "123-45-678"
 	StateDir string `json:"state_dir"` // pairing and hub configuration live here
 	HAPPort  int    `json:"hap_port"`  // 0 picks a free port
-	WebAddr  string `json:"web_addr"`  // settings page, e.g. ":8090"; empty disables it
+	WebAddr  string `json:"web_addr"`  // settings page, e.g. "127.0.0.1:8090"; empty disables it
+	// WebHosts are extra host names the settings page answers to on a PC,
+	// besides IP addresses, localhost, single-label and .local names.
+	WebHosts []string `json:"web_hosts,omitempty"`
+
+	onCamera bool // running as the ACAP app
 
 	Camera struct {
 		Host      string   `json:"host"`

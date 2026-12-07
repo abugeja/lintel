@@ -78,8 +78,23 @@ type LogSource interface {
 	Logs(filter string) []string
 }
 
+// Options adjust the handler.
+type Options struct {
+	// CheckHost refuses requests whose Host is not an IP address, localhost,
+	// a single-label or .local name, or one of Hosts. It stops DNS
+	// rebinding: a web page that points its own domain at this address to
+	// read the setup code or reset pairing. Use it when nothing else
+	// authenticates the page (not behind the camera's reverse proxy).
+	CheckHost bool
+	Hosts     []string
+}
+
 // Handler returns the page's HTTP handler.
-func Handler(b Backend) http.Handler {
+func Handler(b Backend, opts ...Options) http.Handler {
+	var o Options
+	if len(opts) > 0 {
+		o = opts[0]
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(mustSub()))
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -146,7 +161,44 @@ func Handler(b Backend) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	return securityHeaders(stripProxyPrefix(mux))
+	h := securityHeaders(stripProxyPrefix(mux))
+	if o.CheckHost {
+		h = hostCheck(h, o.Hosts)
+	}
+	return h
+}
+
+func hostCheck(h http.Handler, extra []string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !allowedHost(r.Host, extra) {
+			http.Error(w, "unknown host; add it to web_hosts", http.StatusForbidden)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// allowedHost accepts names a public DNS domain cannot stand in for.
+func allowedHost(hostport string, extra []string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	host = strings.TrimSuffix(host, ".")
+	switch {
+	case host == "":
+		return false
+	case net.ParseIP(host) != nil, host == "localhost", strings.HasSuffix(host, ".localhost"),
+		strings.HasSuffix(host, ".local"), !strings.Contains(host, "."):
+		return true
+	}
+	for _, e := range extra {
+		if strings.EqualFold(strings.TrimSuffix(e, "."), host) {
+			return true
+		}
+	}
+	return false
 }
 
 // proxyPrefix is where the Axis web server mounts the app's reverse proxy
@@ -184,12 +236,12 @@ func mustSub() fs.FS {
 }
 
 // Serve listens on addr until ctx ends.
-func Serve(ctx context.Context, addr string, b Backend) error {
+func Serve(ctx context.Context, addr string, b Backend, opts ...Options) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: Handler(b), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: Handler(b, opts...), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -360,7 +360,8 @@ See [`lintel.example.json`](lintel.example.json).
 | `pin` | required | Setup code, 8 digits, e.g. `"314-15-926"` |
 | `state_dir` | `state` | HomeKit identity, pairings, hub configuration |
 | `hap_port` | `0` | HAP TCP port. `0` reuses the last port, or picks a free one |
-| `web_addr` | empty | Settings page address, e.g. `":8090"`. Empty disables it |
+| `web_addr` | empty | Settings page address, e.g. `"127.0.0.1:8090"`. Empty disables it. The page has no login of its own, so bind it to localhost or a trusted network |
+| `web_hosts` | `[]` | Extra host names the page answers to (IP addresses, `localhost`, single-label and `.local` names always work; others are refused to stop DNS rebinding) |
 | `camera.host` | required | Camera address |
 | `camera.user`, `camera.password` | | VAPIX account |
 | `camera.rtsp_hosts` | `[camera.host]` | Media hosts tried in order; `ws://host` tunnels RTSP over the camera's WebSocket endpoint |
@@ -392,15 +393,22 @@ maximum-bitrate mode (`videobitratemode=mbr`) and a fixed GOP. Tiers are not con
 ## Settings page
 
 Served by Lintel on `web_addr`. On the camera, the app's **Open** button goes to
-`/local/lintel/ui/` through the Axis reverse proxy (admin access only). It shows:
+`/local/lintel/ui/` through the Axis reverse proxy, which requires a camera admin login; Lintel
+itself listens only on `127.0.0.1`, where other apps installed on the camera could also reach it.
+On a PC nothing authenticates the page: keep `web_addr` on localhost or a trusted network.
 
-- pairing state, QR code, setup code, and an **Add to Apple Home** link (the `X-HM://` setup URI);
-- a preview snapshot refreshed every 10 seconds;
-- recording buffer health, viewers at home and away, connected HomeKit sessions, microphone;
-- the stream tiers;
-- motion state and the trigger picker ("All scenarios" or individual Object Analytics scenarios);
-- camera CPU and memory, Lintel CPU and memory, uptime;
-- **Reset pairing**, which removes every pairing.
+Four tabs:
+
+- **Overview:** pairing state, QR code, setup code, an **Add to Apple Home** link (the `X-HM://`
+  setup URI) and **Reset pairing**; a preview refreshed every 10 seconds; recording buffer health,
+  viewers at home and away, connected HomeKit sessions, microphone.
+- **Motion:** motion state and the trigger picker ("All scenarios", or individual Object Analytics
+  scenarios and Video Motion Detection profiles).
+- **Video:** the stream tiers at the configured frame rate.
+- **System:** camera CPU and memory, Lintel CPU and memory, uptime.
+
+Pairing is guarded the HomeKit way: one pair-setup at a time, a growing delay after 10 wrong setup
+codes, and none at all after 100 until Lintel restarts or pairing is reset.
 
 Light and dark themes follow the system. The JSON API behind it is in [pkg/web](pkg/web/README.md).
 

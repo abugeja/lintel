@@ -65,3 +65,34 @@ func TestRoutesDirectAndBehindAxisProxy(t *testing.T) {
 		t.Fatalf("reset without header should be forbidden, got %d", rec.Code)
 	}
 }
+
+func TestHostCheckStopsRebinding(t *testing.T) {
+	h := Handler(fakeBackend{}, Options{CheckHost: true, Hosts: []string{"cams.example.net"}})
+	for host, want := range map[string]int{
+		"192.168.1.10:8090":     http.StatusOK,
+		"[::1]:8090":            http.StatusOK,
+		"localhost:8090":        http.StatusOK,
+		"nvr-pc:8090":           http.StatusOK,
+		"nvr-pc.local":          http.StatusOK,
+		"cams.example.net:8090": http.StatusOK,
+		"evil.example.com:8090": http.StatusForbidden,
+		"rebind.attacker.io":    http.StatusForbidden,
+		"":                      http.StatusForbidden,
+	} {
+		r := httptest.NewRequest("GET", "/api/status", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("Host %q: %d, want %d", host, w.Code, want)
+		}
+	}
+	// Without CheckHost (behind the camera's proxy) any Host is served.
+	r := httptest.NewRequest("GET", "/api/status", nil)
+	r.Host = "axis-b8a44f472966.example.org"
+	w := httptest.NewRecorder()
+	Handler(fakeBackend{}).ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Errorf("no host check: %d", w.Code)
+	}
+}

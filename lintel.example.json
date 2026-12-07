@@ -2,7 +2,7 @@
   "name": "Front Camera",
   "pin": "314-15-926",
   "state_dir": "state",
-  "web_addr": ":8090",
+  "web_addr": "127.0.0.1:8090",
   "camera": {
     "host": "192.168.1.151",
     "user": "lintel",

@@ -73,5 +73,8 @@ const (
 
 	tlvErrUnknown        = 0x01
 	tlvErrAuthentication = 0x02
+	tlvErrBackoff        = 0x03
+	tlvErrMaxTries       = 0x05
 	tlvErrUnavailable    = 0x06
+	tlvErrBusy           = 0x07
 )
