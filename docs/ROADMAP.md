@@ -53,11 +53,12 @@ Earlier exploration, kept for reference:
     accessory (Home shows "No Response");
   - HEVC only on the WebRTC path (Apple's H.264 receive path fails).
 - [x] Local live view over multi-tier RTP.
-- [ ] Recording: a motion event produces a 4K clip in the Home app.
+- [x] Recording: a motion event produces a 4K clip, sealed and uploaded to iCloud over
+      CMAF (verified 2026-12-07 on the P1468-LE).
 
 ## Phase 2: remote viewing
 
-- [ ] WebRTC through Apple's relay: implemented and loopback-tested; validation against the relay in progress.
+- [x] WebRTC through Apple's relay: live view away from home (verified 2026-12-07).
 - [x] SFrame end-to-end encryption (RFC 9605, per-SSRC HKDF salt per #1132).
 - [x] Low-bandwidth layer: a 640x360 HEVC simulcast layer the relay can use on mobile
       data, encoded by the camera (verified on the P1468-LE: ~130 kbps).

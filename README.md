@@ -233,8 +233,9 @@ saved in `securevideo.json` in the state directory. Details in [pkg/securevideo]
 Tested on an AXIS P1468-LE (ARTPEC-8, aarch64) with AXIS OS 12.11. Other ARTPEC-8 and ARTPEC-9
 cameras with HEVC should work but are untested.
 
-1. Build the package (needs Docker only): `sh acap/build.sh`, which writes
-   `build/Lintel_<version>_aarch64.eap`. CI also builds it as the `lintel-acap` artifact.
+1. Download `Lintel_<version>_aarch64.eap` from the
+   [latest release](https://github.com/abugeja/lintel/releases/latest), or build it (needs Docker
+   only): `sh acap/build.sh`, which writes `build/Lintel_<version>_aarch64.eap`.
 2. In the camera's web interface: **Apps**, turn on **Allow unsigned apps**, **Add app**, upload
    the `.eap`, start it.
 3. Set the app's parameters (below). With no **Pin**, Lintel generates a random setup code.
@@ -408,20 +409,20 @@ network; see [cmd/lintel-lab](cmd/lintel-lab/README.md) and the [testing guide](
 
 ## Status and limitations
 
-Pre-release (version 0.2.x). On the reference camera, the simulated hub passes pairing, HDS
-snapshot, 4K recording and SRTP live view ([lab notes](docs/lab/2026-12-07-on-camera.md)), and the
-camera pairs with the Home app on iOS 27.
+Pre-release (version 0.3.x). On the reference camera (AXIS P1468-LE, AXIS OS 12) with iOS 27, the
+Home app pairs it, shows live view at home and away through Apple's relay, and records motion
+events as 4K clips uploaded to iCloud ([lab notes](docs/lab/2026-12-07-on-camera.md)).
 
 - **Uncertified accessory.** iOS shows an uncertified-accessory warning when adding it. Lintel is
   not a certified "Works with Apple Home" product.
-- **Remote viewing through Apple's relay is still being validated.** It is implemented and passes
-  loopback tests.
 - **No talkback.** Lintel acknowledges the talkback keys but does not play viewer audio. It would
   need a camera with an audio output; the P1468-LE has none, and Axis cameras decode G.711/G.726,
   not Opus.
 - **Clips are video only.** A recording audio configuration is advertised but clips carry no audio track.
 - **IPv4 only** for live view and WebRTC.
 - **Unsigned package.** AXIS OS 12 needs "Allow unsigned apps"; AXIS OS 13 will only accept signed ACAPs.
+- **Shared 4K encoder.** An NVR recording its own 4K stream competes with Lintel's; set `FPS` to 15
+  (see [Configuration](#configuration)).
 - **Developer Preview protocol.** The services follow Apple's Developer Preview guide and may change.
 
 See the [roadmap](docs/ROADMAP.md).

@@ -1,0 +1,53 @@
+name: release
+
+# Push a tag such as v0.3.4 (matching the version in acap/app/manifest.json)
+# to build the ACAP package and binaries and publish them as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check the tag matches the manifest
+        run: |
+          v=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' acap/app/manifest.json | head -1)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != manifest $v"; exit 1; }
+      - name: Test
+        run: go test ./...
+      - name: Build ACAP
+        run: sh acap/build.sh
+      - name: Build binaries
+        run: |
+          mkdir -p dist
+          ld="-s -w -X main.version=${GITHUB_REF_NAME#v}"
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$ld" -o dist/lintel-linux-arm64 ./cmd/lintel
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ld" -o dist/lintel-linux-amd64 ./cmd/lintel
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ld" -o dist/lintel-windows-amd64.exe ./cmd/lintel
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "$ld" -o dist/lintel-darwin-arm64 ./cmd/lintel
+          cp build/*.eap dist/
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Lintel $GITHUB_REF_NAME" \
+            --notes-file - --prerelease <<'NOTES'
+          Pre-release. 4K HomeKit Secure Video for Axis cameras, running on the camera.
+
+          **On the camera:** install `Lintel_*_aarch64.eap` from the camera's **Apps** page (turn on
+          **Allow unsigned apps** first; the package is not yet signed). Tested on the AXIS P1468-LE
+          with AXIS OS 12.11 and iOS 27.
+
+          **On a PC:** the `lintel-*` binaries, with a config file (see the README).
+
+          See the [README](https://github.com/abugeja/lintel#readme) for setup and limitations.
+          NOTES
