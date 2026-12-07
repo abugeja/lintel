@@ -403,27 +403,31 @@ Served by Lintel on `web_addr`. On the camera, the app's **Open** button goes to
 itself listens only on `127.0.0.1`, where other apps installed on the camera could also reach it.
 On a PC nothing authenticates the page: keep `web_addr` on localhost or a trusted network.
 
-Four tabs:
+It looks like the camera's own web interface (AXIS OS): the same font (Segoe UI, or the system
+font on a Mac), Axis's colours, a side menu with four pages, and Status-page style cards. On a
+phone the menu becomes a row under the top bar.
 
-- **Overview:** before pairing, the QR code, setup code (with Copy) and an **Add to Apple Home**
-  link (the `X-HM://` setup URI). Once paired, the code folds away and **Last motion** says what
-  Apple Home did with the latest event: saved to iCloud (with the clip length), skipped by the
-  Home app's Recording Options, failed (with the reason), or never answered because no home hub
-  is connected. Below: a preview refreshed every 10 seconds, home hub, camera stream, viewers at
-  home and away, audio.
-- **Motion:** which scenarios are reported to Apple Home ("All scenarios", or individual Object
-  Analytics scenarios and Video Motion Detection profiles), and the last 10 motion events with
-  their outcomes.
+- **Overview:** three cards and a preview refreshed every 10 seconds.
+  - **Apple Home:** before pairing, three steps, the QR code, the setup code (with Copy) and, on
+    Apple devices, an **Add to Apple Home** link (the `X-HM://` setup URI). Once paired, the code
+    folds into **Show setup code**.
+  - **Last motion** (once paired): what Apple Home did with the latest event: a clip saved to
+    iCloud (with its length), skipped by the Home app's Recording Options, failed (with the
+    reason), or not recorded because no home hub was connected.
+  - **Right now:** home hub, camera stream, viewers at home and away, audio.
+- **Motion:** a switch for each scenario reported to Apple Home ("All scenarios", or individual
+  Object Analytics scenarios and Video Motion Detection profiles), and the last 10 motion events
+  with their outcomes.
 - **Video:** the stream tiers as the camera encodes them (read-only).
-- **System:** **Remove from Apple Home**; camera CPU and memory, Lintel CPU and memory, uptime.
+- **System:** **Remove from Apple Home**; camera and Lintel CPU and memory, uptime, version.
 
 | Before pairing | Motion | On a phone |
 |---|---|---|
-| <img src="docs/screenshots/pairing.png" width="320" alt="Pairing: QR code, setup code with a Copy button, and three steps for the Home app"> | <img src="docs/screenshots/motion.png" width="320" alt="Motion tab: the scenarios reported to Apple Home, and recent motion events with what Apple Home did with each"> | <img src="docs/screenshots/mobile.png" width="150" alt="The Overview tab on a phone"> |
+| <img src="docs/screenshots/pairing.png" width="320" alt="Before pairing: three steps for the Home app, the QR code and the setup code with a Copy button"> | <img src="docs/screenshots/motion.png" width="320" alt="Motion page: switches for the scenarios reported to Apple Home, and recent motion events with what Apple Home did with each"> | <img src="docs/screenshots/mobile.png" width="150" alt="The Overview page on a phone"> |
 
 | Video | System |
 |---|---|
-| <img src="docs/screenshots/video.png" width="400" alt="Video tab: the stream tiers the camera encodes"> | <img src="docs/screenshots/system.png" width="400" alt="System tab: remove from Apple Home, camera and Lintel CPU and memory"> |
+| <img src="docs/screenshots/video.png" width="400" alt="Video page: the stream tiers the camera encodes"> | <img src="docs/screenshots/system.png" width="400" alt="System page: remove from Apple Home, camera and Lintel CPU and memory"> |
 
 Screenshots use a made-up setup code and a placeholder in place of the camera picture.
 
