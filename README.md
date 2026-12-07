@@ -12,8 +12,10 @@ A lintel is the beam over a doorway. Lintel is a single Go binary that runs on t
 - [What it does](#what-it-does)
 - [Features](#features)
 - [How it works](#how-it-works)
-  - [Architecture](#architecture)
-  - [Pairing and a motion-triggered recording](#pairing-and-a-motion-triggered-recording)
+  - [HomeKit Secure Video in one picture](#homekit-secure-video-in-one-picture)
+  - [Where Lintel sits on an Axis camera](#where-lintel-sits-on-an-axis-camera)
+  - [Adding the camera to Home](#adding-the-camera-to-home)
+  - [A motion event, from camera to iCloud](#a-motion-event-from-camera-to-icloud)
   - [Live view: local and remote](#live-view-local-and-remote)
   - [The accessory](#the-accessory)
 - [Install](#install)
@@ -32,6 +34,7 @@ Per-folder documentation:
 [docs](docs/README.md) ·
 [pkg/acap](pkg/acap/README.md) ·
 [pkg/axis](pkg/axis/README.md) ·
+[pkg/cmaf](pkg/cmaf/README.md) ·
 [pkg/fmp4](pkg/fmp4/README.md) ·
 [pkg/hapsrv](pkg/hapsrv/README.md) ·
 [pkg/hds](pkg/hds/README.md) ·
@@ -86,55 +89,100 @@ through unchanged:
 
 ## How it works
 
-### Architecture
+### HomeKit Secure Video in one picture
+
+HomeKit Secure Video (HKSV) splits the work three ways. The **camera** keeps a few seconds of video
+buffered and streams it out when something moves. The **home hub** (a HomePod or Apple TV) watches
+that video on the local network and decides what is worth keeping: a person, an animal, a vehicle, a
+package. **iCloud** stores the clips, end-to-end encrypted with keys that are created in your home
+and never shared with Apple; the Home app on your devices fetches and decrypts them.
+
+```mermaid
+flowchart LR
+    subgraph HOME["Your home network"]
+        CAM["Camera<br/>4K buffer, motion sensor"]
+        HUB["Home hub<br/>HomePod / Apple TV<br/>on-device analysis"]
+        PHONE["iPhone, iPad, Mac<br/>Home app"]
+    end
+    ICLOUD[("iCloud<br/>encrypted clips")]
+    RELAY["Apple relay"]
+    AWAY["iPhone away"]
+
+    CAM -->|"1 motion event (HAP)"| HUB
+    HUB -->|"2 pull the video (HDS)"| CAM
+    HUB -->|"3 verdict per fragment:<br/>record or not"| CAM
+    CAM -->|"4 sealed clip,<br/>CMAF over HTTPS"| ICLOUD
+    ICLOUD -->|"5 timeline"| PHONE
+    ICLOUD --> AWAY
+    CAM -->|"live view, SRTP"| PHONE
+    CAM -->|"live view, WebRTC + SFrame"| RELAY --> AWAY
+```
+
+iOS 27 changed one part of this. Before, the camera handed the clip to the hub and the hub uploaded
+it, capped at 1080p. Now the hub only judges the video and the camera uploads the clip to iCloud
+itself, sealed with a Camera Key the hub gave it, which is what lets clips be 4K. Apple publishes
+the new services in its *HKSV Open Source Compatibility Guide* (Developer Preview); Lintel implements
+the accessory side of it.
+
+### Where Lintel sits on an Axis camera
+
+Lintel is an ACAP app: a Go binary in the camera's app sandbox. It never touches pixels. The
+camera's hardware encoder produces every stream, its analytics produce every motion event, and
+Lintel speaks HomeKit on the camera's behalf.
 
 ```mermaid
 flowchart LR
     subgraph CAM["Axis camera (ARTPEC-8)"]
         ENC["Hardware encoder<br/>HEVC 4K, 1080p, 640x360<br/>Opus microphone"]
-        AOA["AXIS Object Analytics<br/>scenarios"]
-        WEBSRV["Axis web server<br/>VAPIX, RTSP over WebSocket,<br/>reverse proxy"]
+        AN["AXIS Object Analytics scenarios<br/>AXIS Video Motion Detection"]
+        WEBSRV["Axis web server<br/>VAPIX, RTSP, events,<br/>reverse proxy"]
         subgraph LINTEL["Lintel (ACAP app)"]
             AXIS["pkg/axis<br/>RTSP, events, snapshots"]
-            REC["pkg/recorder<br/>12 s GOP pre-buffer"]
+            REC["pkg/recorder<br/>pre-buffer"]
             FMP4["pkg/fmp4<br/>hvc1 fragments"]
             HDS["pkg/hds<br/>HomeKit Data Stream"]
+            CMAF["pkg/cmaf<br/>seal and upload clips"]
             LIVE["pkg/live<br/>SRTP"]
             RTC["pkg/webrtc + pkg/sframe"]
-            SV["pkg/securevideo<br/>accessory database"]
+            SV["pkg/securevideo<br/>accessory, provisioning"]
             HAP["pkg/hapsrv<br/>HAP server, mDNS"]
             WEB["pkg/web<br/>settings page"]
         end
         ENC --> WEBSRV
-        AOA --> WEBSRV
+        AN --> WEBSRV
         WEBSRV --> AXIS
         WEBSRV -->|"/local/lintel/ui"| WEB
     end
 
-    HUB["Apple home hub<br/>HomePod or Apple TV"]
-    LAN["iPhone, iPad, Mac<br/>on the home network"]
+    HUB["Home hub"]
+    LAN["Home app on the LAN"]
     RELAY["Apple relay"]
-    AWAY["iPhone away from home"]
+    ICLOUD[("iCloud")]
 
     AXIS -->|"4K access units"| REC
     REC --> FMP4
     FMP4 --> HDS
+    FMP4 -.->|"same fragments"| CMAF
     AXIS -->|"motion events"| SV
     AXIS -->|"tier per viewer"| LIVE
     AXIS -->|"1080p + 640x360"| RTC
     SV --- HAP
     HAP <-->|"HAP: pairing, characteristics, events"| HUB
-    HDS -->|"recordings and snapshots"| HUB
+    HDS -->|"video for analysis, snapshots"| HUB
+    CMAF -->|"HTTP/2, mutual TLS"| ICLOUD
     LIVE -->|"SRTP"| LAN
     RTC -->|"WebRTC, SFrame"| RELAY
-    RELAY --> AWAY
 ```
 
-`cmd/lintel` wires the packages together: it keeps the 4K tier streaming into the recorder, maps
-camera events to the HomeKit motion sensor, and serves the settings page. On the camera it reads
-its settings from the ACAP parameters; on a PC from a JSON file.
+`cmd/lintel` wires the packages together: it keeps the 4K tier streaming into the pre-buffer, maps
+camera events to the HomeKit motion sensor, hands the hub's upload commands to the uploader and
+serves the settings page. On the camera it reads its settings from the ACAP parameters; on a PC
+from a JSON file.
 
-### Pairing and a motion-triggered recording
+### Adding the camera to Home
+
+Pairing is classic HAP. What is new is the provisioning that follows: the hub gives the camera
+everything it needs to upload to iCloud on its own.
 
 ```mermaid
 sequenceDiagram
@@ -142,31 +190,49 @@ sequenceDiagram
     participant P as iPhone (Home app)
     participant H as Home hub
     participant L as Lintel
-    participant C as Camera
 
     P->>L: pair-setup with the setup code
     Note over L: pairing stored as pending
-    P->>L: pair-verify, encrypted session
-    P->>L: GET /accessories (12 services)
-    P->>L: PUT characteristics
+    P->>L: pair-verify, GET /accessories, PUT characteristics
     Note over L: first successful write confirms the pairing.<br/>Unconfirmed pairings are dropped after 3 minutes.
     P->>L: add pairing for the home hub
-    H->>L: pair-verify
-    H->>L: write Selected Recording Configuration and Recording Active
+    H->>L: pair-verify, subscribe to events
+    L-)H: certificate status: Needs Update
+    H->>L: nonce (8081)
+    L-->>H: CSR for a P-256 key made on the camera, signed nonce
+    H->>L: client certificate and CA (8082)
+    H->>L: Camera Key and key number (8051)
+    H->>L: publishing point: iCloud URL and CAs (8016)
+    Note over L: credentials saved in the state directory
     H->>L: SetupDataStreamTransport
     L-->>H: HDS port and key salt
-    H->>L: HDS connect, control/hello
-    C-)L: Object Analytics scenario active (VAPIX event stream)
+```
+
+### A motion event, from camera to iCloud
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as Axis analytics
+    participant L as Lintel
+    participant H as Home hub
+    participant I as iCloud
+
+    C-)L: scenario or VMD profile active (VAPIX events)
     L-)H: Motion Detected = true
-    H->>L: dataSend/open ipcamera.recording
-    L-->>H: accepted
-    L->>H: init segment (ftyp, moov with hvc1)
-    loop one fragment per GOP, pre-buffer first, then live
-        L->>H: prft, moof, mdat in 256 KiB chunks
+    H->>L: HDS dataSend/open ipcamera.recording
+    L->>H: init segment (ftyp, moov, hvc1)
+    loop pre-buffer first, then live, 4 s fragments
+        L->>H: prft, moof, mdat
+        H->>L: verdict for that fragment: record or not (8017)
     end
-    C-)L: scenario inactive
+    C-)L: inactive
     L-)H: Motion Detected = false
-    H->>L: dataSend/close
+    H->>L: upload command: clip ID, start and stop times (8013)
+    Note over L: pick the fragments in that window,<br/>seal each with AES-256-GCM under a key<br/>derived from the Camera Key
+    L->>I: PUT session_N/index.m3u8, high/high.init, high/segment_*.m4s
+    L->>I: PUT closing playlist (#EXT-X-ENDLIST)
+    Note over I: the clip appears in the Home timeline
 ```
 
 Motion is also cleared after `motion_hold_seconds` (default 60) if the camera never reports the end.
@@ -188,8 +254,8 @@ flowchart LR
     T3 -->|"if selected"| LIVE
     LIVE -->|"SRTP, AES_CM_128_HMAC_SHA1_80"| LOCAL["Viewer on the home network"]
 
-    T2 -->|"layer rid 1"| RTC
-    T3 -->|"layer rid 2"| RTC
+    T2 -->|"layer rid 2"| RTC
+    T3 -->|"layer rid 3"| RTC
     HUB["Home hub"] -.->|"HAP: solicit offer, answer, SFrame keys"| RTC
     RTC -->|"WebRTC, both layers, SFrame per frame"| RELAY["Apple relay"]
     RELAY -->|"one layer per viewer"| REMOTE["Viewer away from home"]
@@ -197,34 +263,38 @@ flowchart LR
 
 - **Local:** the controller writes Setup Endpoints and then RTP Streaming Control with the tier it
   wants. Lintel opens that tier on the camera for the session and forwards the HEVC over SRTP.
-  IPv4 only.
+  A 4K view uses the same camera stream as the pre-buffer, so it costs the encoder nothing. IPv4 only.
 - **Remote:** the hub solicits an offer. Lintel answers with an SDP offer (one send-only m-line per
-  layer, each with a single simulcast rid) and its SFrame sender key. After ICE and DTLS connect,
-  every access unit is SFrame-encrypted and sent with the generic SFrame RTP packetisation. The
-  relay can forward the 640x360 layer on slow links. Up to 6 sessions, HEVC only, UDP over IPv4.
+  layer, each with a single simulcast rid) and its SFrame key. After ICE and DTLS connect, every
+  access unit is SFrame-encrypted and sent with the generic SFrame RTP packetisation, on one RTP
+  clock across layers and with no header extensions. The relay forwards the 640x360 layer on slow
+  links. HEVC only, UDP over IPv4.
 
 ### The accessory
 
-One HAP accessory (category 17, camera) with these services:
+One HAP accessory (category 17, camera) in the new form: no classic Camera RTP Stream Management
+(`110`) and none of the classic recording-configuration characteristics. Mixing the two makes Home
+show "No Response".
 
 | Type | Service | Role in Lintel |
 |---|---|---|
 | `3E` | Accessory Information | name, model, serial, firmware |
-| `A2` | Protocol Information | published as HAP-NodeJS does |
+| `A2` | Protocol Information | HAP version |
 | `8010` | camera capabilities | sensor and supported tiers |
 | `8032` | camera-wide switches | Camera Active, Streaming Enabled |
-| `8021` | motion zones | zones stored as written by the hub |
 | `8031` | RTP stream management | local live view (Setup Endpoints, Streaming Control) |
 | `8033` | WebRTC stream management | remote viewing |
-| `204` | Camera Recording Management | recording configuration and Active, linked to the motion sensor |
+| `8080` | client certificate management | CSR, certificate, certificate status |
+| `8050` | Camera Key management | the key clips are sealed with |
+| `8000` | buffer management | hub verdicts, upload commands, publishing point |
+| `204` | Camera Recording Management | Active and Recording Audio Active, linked to `129` and `85` |
 | `21A` | Camera Operating Mode | event and periodic snapshot switches |
 | `129` | Data Stream Transport Management | HDS setup |
 | `85` | Motion Sensor | driven by camera events |
 | `112` | Microphone | mute and volume |
 
-The hub selects a classic H.264 recording configuration (720p or 1080p) from what `204`
-advertises, and accepts the camera's 4K HEVC in the clips. Switches and the hub's choices are
-saved in `securevideo.json` in the state directory. Details in [pkg/securevideo](pkg/securevideo/README.md).
+Switches, the hub's choices and the upload credentials are saved in the state directory. Details in
+[pkg/securevideo](pkg/securevideo/README.md) and [pkg/cmaf](pkg/cmaf/README.md).
 
 ## Install
 
@@ -358,7 +428,8 @@ shows the same figures, and Lintel logs raw `/proc` counters at start and stop
 │   └── lintel-lab/      bench tools against a real camera: capture, events, simulated hub
 ├── pkg/
 │   ├── acap/            on-camera glue: D-Bus service account, param.cgi, device info
-│   ├── axis/            VAPIX: RTSP tiers (also over WebSocket), snapshots, events, AOA scenarios
+│   ├── axis/            VAPIX: RTSP tiers (also over WebSocket), snapshots, events, AOA scenarios, VMD profiles
+│   ├── cmaf/            seal clips and upload them to iCloud (HLS over CMAF, HTTP/2, mutual TLS)
 │   ├── fmp4/            HEVC fragmented MP4 writer (hvc1, prft)
 │   ├── hapsrv/          HAP accessory server, pairing, mDNS
 │   ├── hds/             HomeKit Data Stream: dataSend recordings and snapshots
@@ -373,7 +444,7 @@ shows the same figures, and Lintel logs raw `/proc` counters at start and stop
 ├── acap/                ACAP manifest, Dockerfile, build script
 ├── docs/                roadmap, testing guide, lab notes
 ├── lab/                 tier_probe.sh (concurrent tier test with ffmpeg)
-├── .github/workflows/   CI
+├── .github/workflows/   CI, and releases on a version tag
 └── lintel.example.json  PC-mode settings template
 ```
 
