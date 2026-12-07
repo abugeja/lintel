@@ -155,6 +155,7 @@ function render(s, polledAt) {
   renderNow(s);
   renderMotion(s, polledAt);
   renderSystem(s);
+  if (s.fps) document.querySelectorAll('.tier-fps').forEach((el) => { el.textContent = s.fps; });
 }
 
 // The Home app handles X-HM:// setup links on iPhone, iPad and Mac.
@@ -225,6 +226,7 @@ const motionEdit = {
 
 function renderMotion(s, polledAt) {
   setState($('motion'), s.motion ? 'active' : null, s.motion ? 'Motion detected' : 'Clear');
+  $('tab-motion-dot').classList.toggle('on', !!s.motion);
 
   const scenarios = s.scenarios || [];
   const watched = s.motion_topics || [];
@@ -514,8 +516,41 @@ function wireReset() {
   });
 }
 
+// ---------- Tabs ----------
+
+// One section at a time; the URL hash (#motion, #video, #system) keeps the
+// choice across reloads. Arrow keys, Home and End move between tabs.
+function wireTabs() {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  const select = (tab, focus) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    }
+    if (focus) tab.focus();
+    const name = tab.id.slice(4);
+    const hash = name === 'overview' ? '' : `#${name}`;
+    if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
+  };
+  const fromHash = () => $(`tab-${location.hash.slice(1)}`) || tabs[0];
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(t, false));
+    t.addEventListener('keydown', (e) => {
+      const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      select(tabs[(next + tabs.length) % tabs.length], true);
+    });
+  });
+  window.addEventListener('hashchange', () => select(fromHash(), false));
+  select(fromHash(), false);
+}
+
 // ---------- Start ----------
 
+wireTabs();
 wireQR();
 wireReset();
 wireMotion();

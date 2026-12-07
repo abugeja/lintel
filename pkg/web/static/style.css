@@ -247,16 +247,66 @@ main {
   align-items: start;
 }
 .preview { grid-column: span 2; }
+.grid-1 { grid-template-columns: minmax(0, 760px); }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tabpanel { display: grid; gap: var(--gap); }
+.tabpanel:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--radius); }
+
+/* ---------- Tabs ---------- */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+}
+.tab {
+  position: relative;
+  appearance: none;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: 600 .9375rem/1 var(--font);
+  padding: 9px 18px;
+  border-radius: 99px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color .15s ease-out, color .15s ease-out;
+}
+.tab:hover { color: var(--ink); }
+.tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tab-dot {
+  display: none;
+  width: 7px; height: 7px;
+  margin-left: 7px;
+  vertical-align: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tab-dot.on { display: inline-block; }
 
 @media (max-width: 980px) {
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-1 { grid-template-columns: minmax(0, 1fr); }
   .preview { grid-column: 1 / -1; }
 }
 
 @media (max-width: 680px) {
   :root { --gap: 14px; }
   .topbar, main { padding-left: 16px; padding-right: 16px; }
-  .grid { grid-template-columns: minmax(0, 1fr); }
+  .grid, .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .tabs { width: 100%; }
+  .tab { flex: 1; padding: 9px 10px; }
   .panel { padding: 18px 18px 20px; border-radius: 14px; }
   .tagline { display: none; }
 }
@@ -287,7 +337,7 @@ main {
 }
 
 /* Last known values fade back while the camera is unreachable. */
-.offline .hero, .offline .grid { opacity: .6; transition: opacity .3s ease-out; }
+.offline .tabpanel { opacity: .6; transition: opacity .3s ease-out; }
 .offline .preview .frame img { filter: grayscale(1); }
 
 /* ---------- Hero: pairing ---------- */

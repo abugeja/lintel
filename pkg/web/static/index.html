@@ -10,7 +10,7 @@
   <script src="app.js" defer></script>
 </head>
 <body class="loading">
-  <a class="skip" href="#main">Skip to status</a>
+  <a class="skip" href="#main">Skip to content</a>
 
   <header class="topbar">
     <div class="brand">
@@ -38,6 +38,14 @@
       <p><strong>Lintel isn’t responding.</strong> <span id="offline-detail">Showing the last known status. Retrying automatically.</span></p>
     </div>
 
+    <nav class="tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" role="tab" class="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Overview</button>
+      <button type="button" role="tab" class="tab" id="tab-motion" aria-controls="panel-motion" aria-selected="false" tabindex="-1">Motion<span class="tab-dot" id="tab-motion-dot" aria-hidden="true"></span></button>
+      <button type="button" role="tab" class="tab" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1">Video</button>
+      <button type="button" role="tab" class="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
+    </nav>
+
+    <div class="tabpanel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
     <section class="hero panel" aria-labelledby="name">
       <div class="hero-text">
         <h1 id="name">Camera</h1>
@@ -106,19 +114,34 @@
         </dl>
       </section>
 
+    </div>
+    </div>
+
+    <div class="tabpanel" role="tabpanel" id="panel-video" aria-labelledby="tab-video" tabindex="0" hidden>
+    <div class="grid grid-2">
       <section class="panel" aria-labelledby="streams-h">
         <div class="panel-head"><h2 id="streams-h">Stream tiers</h2></div>
         <table class="tiers">
           <caption class="sr-only">Video tiers offered to Apple Home</caption>
           <thead><tr><th scope="col">Tier</th><th scope="col">Resolution</th><th scope="col">Rate</th><th scope="col">Cap</th></tr></thead>
           <tbody>
-            <tr><th scope="row"><span class="pill">High</span></th><td>3840 × 2160</td><td>25 fps</td><td>5.0 Mbps</td></tr>
-            <tr><th scope="row"><span class="pill">Medium</span></th><td>1920 × 1080</td><td>25 fps</td><td>1.8 Mbps</td></tr>
+            <tr><th scope="row"><span class="pill">High</span></th><td>3840 × 2160</td><td><span class="tier-fps">25</span> fps</td><td>5.0 Mbps</td></tr>
+            <tr><th scope="row"><span class="pill">Medium</span></th><td>1920 × 1080</td><td><span class="tier-fps">25</span> fps</td><td>1.8 Mbps</td></tr>
             <tr><th scope="row"><span class="pill">Low</span></th><td>640 × 360</td><td>15 fps</td><td>0.2 Mbps</td></tr>
           </tbody>
         </table>
         <p class="note">Encoded by the camera in H.265. Lintel never re-encodes. Away from home, Apple’s relay switches between Medium and Low to suit the connection.</p>
       </section>
+
+      <section class="panel" aria-labelledby="fps-h">
+        <div class="panel-head"><h2 id="fps-h">Frame rate</h2></div>
+        <p class="note">High and Medium run at the app’s <strong>FPS</strong> parameter, set on the camera’s Apps page. The camera’s encoder has a fixed 4K budget: if a recorder such as an NVR also pulls its own 4K stream, set FPS to 15 so both run smoothly. A 4K live view in Home shares the recording stream and costs nothing extra.</p>
+      </section>
+    </div>
+    </div>
+
+    <div class="tabpanel" role="tabpanel" id="panel-motion" aria-labelledby="tab-motion" tabindex="0" hidden>
+    <div class="grid grid-1">
 
       <section class="panel" aria-labelledby="motion-h">
         <div class="panel-head">
@@ -146,6 +169,11 @@
         <p class="note">Zones, object types and sensitivity are set on the camera, in AXIS Object Analytics (line crossing, loitering, objects in an area) and AXIS Video Motion Detection (any movement in its area).</p>
       </section>
 
+    </div>
+    </div>
+
+    <div class="tabpanel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" tabindex="0" hidden>
+    <div class="grid grid-1">
       <section class="panel" aria-labelledby="system-h">
         <div class="panel-head">
           <h2 id="system-h">System</h2>
@@ -159,6 +187,7 @@
           <div><dt>Goroutines</dt><dd id="goroutines">—</dd></div>
         </dl>
       </section>
+    </div>
     </div>
   </main>
 

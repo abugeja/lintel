@@ -469,6 +469,7 @@ func (a *app) Status() web.Status {
 		Viewers:        a.live.Active(),
 		Remote:         a.rtc.Active(),
 		Audio:          a.cfg.Audio,
+		FPS:            a.cfg.FPS,
 		StreamOK:       a.streamOK,
 		StreamErr:      a.streamErr,
 		Motion:         a.motion,

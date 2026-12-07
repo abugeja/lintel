@@ -50,6 +50,7 @@ type Status struct {
 	MotionTopics   []string   `json:"motion_topics"` // topics being watched
 	MotionAll      bool       `json:"motion_all"`    // true: every scenario (no explicit choice)
 	Scenarios      []Scenario `json:"scenarios"`
+	FPS            int        `json:"fps"` // frame rate of the 4K and 1080p tiers
 	Uptime         string     `json:"uptime"`
 	MemoryMB       float64    `json:"memory_mb"`
 	Goroutines     int        `json:"goroutines"`
