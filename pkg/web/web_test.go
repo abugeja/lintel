@@ -50,7 +50,7 @@ func TestRoutesDirectAndBehindAxisProxy(t *testing.T) {
 		for path, want := range map[string]string{
 			"/api/status": `"version":"t"`,
 			"/":           "<title>Lintel</title>",
-			"/style.css":  "--accent",
+			"/style.css":  "--brand",
 		} {
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, prefix+path, nil))

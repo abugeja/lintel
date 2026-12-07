@@ -451,6 +451,7 @@ function triggerRow(topic, name) {
   label.dataset.topic = topic;
   const box = document.createElement('input');
   box.type = 'checkbox';
+  box.className = 'switch';
   box.value = topic;
   const text = document.createElement('span');
   text.className = 'trigger-text';
@@ -470,7 +471,7 @@ function triggerRow(topic, name) {
   saved.className = 'saved';
   saved.hidden = true;
   saved.textContent = 'Saved';
-  label.append(box, text, live, saved);
+  label.append(text, live, saved, box);
   return label;
 }
 
@@ -821,13 +822,17 @@ function wireTabs() {
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => selectTab(t, false));
     t.addEventListener('keydown', (e) => {
-      const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
       if (next === undefined) return;
       e.preventDefault();
       selectTab(tabs[(next + tabs.length) % tabs.length], true);
     });
   });
   window.addEventListener('hashchange', () => selectTab(fromHash(), false));
+  // Buttons that open another section ("Motion events" on Overview).
+  for (const b of document.querySelectorAll('[data-goto]')) {
+    b.addEventListener('click', () => selectTab($(b.dataset.goto), true));
+  }
   selectTab(fromHash(), false);
 }
 

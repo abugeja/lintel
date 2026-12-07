@@ -85,7 +85,7 @@ through unchanged:
   the basic motion alarm is used when the camera has no scenarios.
 - **Snapshots** over HDS (the iOS 27 path) and over HAP `/resource`.
 - **Camera microphone** (optional): Opus encoded by the camera, forwarded to local and remote viewers.
-- **Settings page** inside the Axis web interface: pairing QR and code, "Add to Apple Home" link,
+- **Settings page** laid out like the camera's own web interface (same font, colours and controls): pairing QR and code, "Add to Apple Home" link,
   what happened to the last motion event (saved to iCloud, skipped, failed), recent events,
   preview, hub and stream status, motion trigger picker, CPU and memory, removing it from Home.
 - **Pairing that recovers.** A pairing that iOS never uses is dropped after 3 minutes or replaced by

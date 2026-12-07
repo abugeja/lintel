@@ -14,7 +14,7 @@
 
   <header class="topbar">
     <div class="brand">
-      <svg class="mark" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true" focusable="false">
+      <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true" focusable="false">
         <rect class="mark-beam" x="3" y="5" width="26" height="5" rx="1.5"/>
         <path class="mark-post" d="M7 10v17M25 10v17"/>
         <path class="mark-view" d="M16 13l-6.5 12.5h13L16 13z"/>
@@ -22,6 +22,7 @@
       </svg>
       <span class="wordmark">Lintel</span>
     </div>
+    <h1 class="product" id="name">Camera</h1>
     <div class="conn" id="conn">
       <span class="dot" aria-hidden="true"></span>
       <span class="conn-label state-label" id="conn-label">Connecting</span>
@@ -30,197 +31,234 @@
 
   <div class="sr-only" id="announcer" aria-live="polite" aria-atomic="true"></div>
 
-  <main id="main" tabindex="-1">
-    <div class="banner" id="offline" role="alert" hidden>
-      <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 3 2.2 16.5h15.6L10 3Z"/><path d="M10 8.25v3.75M10 14.4v.1"/></svg>
-      <p><strong>Lintel isn’t responding.</strong> <span id="offline-detail">Showing the last known status. Retrying automatically.</span></p>
-    </div>
-
-    <nav class="tabs" role="tablist" aria-label="Settings sections">
-      <button type="button" role="tab" class="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Overview</button>
-      <button type="button" role="tab" class="tab" id="tab-motion" aria-controls="panel-motion" aria-selected="false" tabindex="-1">Motion<span class="tab-dot" id="tab-motion-dot" aria-hidden="true"></span></button>
-      <button type="button" role="tab" class="tab" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1">Video</button>
-      <button type="button" role="tab" class="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">System</button>
+  <div class="shell">
+    <nav class="sidenav" aria-label="Settings sections">
+      <div role="tablist" aria-orientation="vertical" class="navlist">
+        <button type="button" role="tab" class="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="11" y="3" width="6" height="6" rx="1"/><rect x="3" y="11" width="6" height="6" rx="1"/><rect x="11" y="11" width="6" height="6" rx="1"/></svg>
+          <span>Overview</span>
+        </button>
+        <button type="button" role="tab" class="tab" id="tab-motion" aria-controls="panel-motion" aria-selected="false" tabindex="-1">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h3.5l2-5 4 10 2-5H18"/></svg>
+          <span>Motion</span><span class="tab-dot" id="tab-motion-dot" aria-hidden="true"></span>
+        </button>
+        <button type="button" role="tab" class="tab" id="tab-video" aria-controls="panel-video" aria-selected="false" tabindex="-1">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="5" width="11" height="10" rx="1.5"/><path d="M13.5 8.5 17.5 6v8l-4-2.5"/></svg>
+          <span>Video</span>
+        </button>
+        <button type="button" role="tab" class="tab" id="tab-system" aria-controls="panel-system" aria-selected="false" tabindex="-1">
+          <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/><circle cx="7" cy="5.5" r="1.8"/><circle cx="13" cy="10" r="1.8"/><circle cx="8" cy="14.5" r="1.8"/></svg>
+          <span>System</span>
+        </button>
+      </div>
     </nav>
 
-    <div class="tabpanel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
-    <section class="hero panel" aria-labelledby="name">
-      <div class="hero-text">
-        <h1 id="name">Camera</h1>
-        <p class="state" id="pair-state"><span class="dot" aria-hidden="true"></span><span class="state-label">Connecting to Lintel…</span></p>
-        <p class="hint" id="pair-hint"></p>
-
-        <ol class="steps" id="steps" hidden>
-          <li>Open the <strong>Home</strong> app on your iPhone, iPad or Mac.</li>
-          <li>Tap <strong>+</strong>, then <strong>Add Accessory</strong>.</li>
-          <li>Scan the code, or enter <span class="nowrap code-inline" id="steps-code">the setup code</span> by hand.</li>
-        </ol>
-
-        <div class="actions" id="add-area" hidden>
-          <a class="btn btn-primary" id="add-home" href="#">
-            <svg class="btn-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 9.2 10 3.5l7 5.7V16a1 1 0 0 1-1 1h-3.5v-4.5h-5V17H4a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-            Add to Apple Home
-          </a>
-          <p class="hint small">Opens the Home app with this camera’s code filled in.</p>
-        </div>
-
-        <div class="last-event" id="last-event" hidden>
-          <h2 class="last-label">Last motion</h2>
-          <p class="outcome" id="last-outcome">—</p>
-          <p class="meta" id="last-when"></p>
-        </div>
+    <main id="main" tabindex="-1">
+      <div class="banner" id="offline" role="alert" hidden>
+        <svg class="icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 3 2.2 16.5h15.6L10 3Z"/><path d="M10 8.25v3.75M10 14.4v.1"/></svg>
+        <p><strong>Lintel isn’t responding.</strong> <span id="offline-detail">Showing the last known status. Retrying automatically.</span></p>
       </div>
 
-      <details class="code-details" id="code-details" open>
-        <summary>Show setup code</summary>
-        <figure class="pairing" id="pairing">
-          <div class="qr-frame">
-            <img id="qr" alt="HomeKit setup QR code" width="168" height="168" hidden>
-            <span class="qr-placeholder" id="qr-placeholder">Loading code…</span>
+      <!-- Overview: status cards, as on the camera's own Status page -->
+      <div class="tabpanel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
+        <section class="section" aria-labelledby="overview-h">
+          <h2 class="section-head" id="overview-h">Overview</h2>
+          <div class="section-body cards">
+
+            <article class="card card-home" aria-labelledby="home-h">
+              <div class="card-head">
+                <svg class="card-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M8 22 24 9l16 13v16a2 2 0 0 1-2 2H29V29H19v11h-9a2 2 0 0 1-2-2z"/></svg>
+                <h3 id="home-h">Apple Home</h3>
+              </div>
+              <div class="card-body">
+                <p class="state" id="pair-state"><span class="dot" aria-hidden="true"></span><span class="state-label">Connecting to Lintel…</span></p>
+                <p class="hint" id="pair-hint"></p>
+
+                <ol class="steps" id="steps" hidden>
+                  <li>Open the <strong>Home</strong> app on your iPhone, iPad or Mac.</li>
+                  <li>Tap <strong>+</strong>, then <strong>Add Accessory</strong>.</li>
+                  <li>Scan the code, or enter <span class="nowrap code-inline" id="steps-code">the setup code</span> by hand.</li>
+                </ol>
+
+                <details class="code-details" id="code-details" open>
+                  <summary>Show setup code</summary>
+                  <figure class="pairing" id="pairing">
+                    <div class="qr-frame">
+                      <img id="qr" alt="HomeKit setup QR code" width="152" height="152" hidden>
+                      <span class="qr-placeholder" id="qr-placeholder">Loading code…</span>
+                    </div>
+                    <figcaption>
+                      <span class="code-label">Setup code</span>
+                      <span class="code-row">
+                        <span class="code" id="code">— — —</span>
+                        <button type="button" class="btn btn-small" id="copy-code" aria-describedby="code">Copy</button>
+                      </span>
+                      <span class="copy-state" id="copy-state" role="status"></span>
+                    </figcaption>
+                  </figure>
+                </details>
+              </div>
+              <div class="card-foot" id="add-area" hidden>
+                <a class="btn btn-primary" id="add-home" href="#">Add to Apple Home</a>
+              </div>
+            </article>
+
+            <article class="card" id="last-event" aria-labelledby="last-h" hidden>
+              <div class="card-head">
+                <svg class="card-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="17"/><path d="M11 24h6l3.5-8 7 16 3.5-8h6"/></svg>
+                <h3 id="last-h">Last motion</h3>
+              </div>
+              <div class="card-body">
+                <p class="outcome" id="last-outcome">—</p>
+                <p class="meta" id="last-when"></p>
+              </div>
+              <div class="card-foot">
+                <button type="button" class="btn" data-goto="tab-motion">Motion events</button>
+              </div>
+            </article>
+
+            <article class="card" aria-labelledby="now-h">
+              <div class="card-head">
+                <svg class="card-icon" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="17"/><path d="M24 22v11M24 15.5v.5"/></svg>
+                <h3 id="now-h">Right now</h3>
+              </div>
+              <div class="card-body">
+                <dl class="kv">
+                  <div><dt>Home hub:</dt><dd><span class="status" id="hubs"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></span></dd></div>
+                  <div class="kv-note" id="hubs-note" hidden></div>
+                  <div><dt>Camera stream:</dt><dd><span class="status" id="stream"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></span></dd></div>
+                  <div class="kv-note" id="stream-detail" hidden></div>
+                  <div><dt>Viewers:</dt><dd id="viewers">—</dd></div>
+                  <div><dt>Audio:</dt><dd id="audio">—</dd></div>
+                  <div class="kv-note" id="audio-note" hidden></div>
+                </dl>
+              </div>
+            </article>
+
           </div>
-          <figcaption>
-            <span class="code-label">Setup code</span>
-            <span class="code-row">
-              <span class="code" id="code">— — —</span>
-              <button type="button" class="btn btn-small" id="copy-code" aria-describedby="code">Copy</button>
-            </span>
-            <span class="copy-state" id="copy-state" role="status"></span>
-          </figcaption>
-        </figure>
-      </details>
-    </section>
+        </section>
 
-    <div class="grid">
-      <section class="panel preview" aria-labelledby="preview-h">
-        <div class="panel-head">
-          <h2 id="preview-h">Preview</h2>
-          <span class="meta" id="snapshot-meta">Refreshes every 10 seconds</span>
-        </div>
-        <div class="frame" id="frame">
-          <img id="snapshot" alt="" hidden>
-          <p class="frame-empty" id="frame-empty">Waiting for the first frame…</p>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="now-h">
-        <div class="panel-head"><h2 id="now-h">Right now</h2></div>
-        <dl class="rows">
-          <div class="has-note"><dt>Home hub</dt><dd><span class="status" id="hubs"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></span></dd><dd class="row-note" id="hubs-note" hidden></dd></div>
-          <div class="has-note"><dt>Camera stream</dt><dd><span class="status" id="stream"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></span></dd><dd class="row-note" id="stream-detail" hidden></dd></div>
-          <div><dt>Viewers</dt><dd id="viewers">—</dd></div>
-          <div class="has-note"><dt>Audio</dt><dd id="audio">—</dd><dd class="row-note" id="audio-note" hidden></dd></div>
-        </dl>
-      </section>
-    </div>
-    </div>
-
-    <div class="tabpanel" role="tabpanel" id="panel-motion" aria-labelledby="tab-motion" tabindex="0" hidden>
-    <div class="grid grid-2">
-      <section class="panel" aria-labelledby="motion-h">
-        <div class="panel-head">
-          <h2 id="motion-h">Motion triggers</h2>
-          <span class="status" id="motion"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></span>
-        </div>
-        <fieldset class="triggers" id="triggers" hidden>
-          <legend>Report motion to Apple Home from</legend>
-          <label class="trigger trigger-all">
-            <input type="checkbox" id="motion-all">
-            <span class="trigger-text">
-              <span class="trigger-name">All scenarios</span>
-              <span class="trigger-sub">Includes scenarios added later</span>
-            </span>
-            <span class="saved" hidden>Saved</span>
-          </label>
-          <div class="trigger-list" id="trigger-list"></div>
-        </fieldset>
-        <p class="save-state" id="motion-save" aria-live="polite"></p>
-
-        <div id="motion-basic" hidden>
-          <p class="note">This camera has no Object Analytics scenarios or Video Motion Detection profiles, so Lintel reports its basic motion alarm. Create them on the camera to choose between them here.</p>
-          <ul class="sources" id="sources"></ul>
-        </div>
-
-        <p class="note">Apple Home decides whether motion becomes a saved clip, using this camera’s <strong>Recording Options</strong> in the Home app (for example, only when nobody is home).</p>
-        <p class="note">Zones, object types and sensitivity are set on the camera, in AXIS Object Analytics (line crossing, loitering, objects in an area) and AXIS Video Motion Detection (any movement in its area).</p>
-      </section>
-
-      <section class="panel" aria-labelledby="events-h">
-        <div class="panel-head">
-          <h2 id="events-h">Recent motion</h2>
-          <span class="meta">Since Lintel started</span>
-        </div>
-        <ol class="events" id="events"></ol>
-        <p class="note" id="events-empty">No motion yet.</p>
-      </section>
-    </div>
-    </div>
-
-    <div class="tabpanel" role="tabpanel" id="panel-video" aria-labelledby="tab-video" tabindex="0" hidden>
-    <div class="grid grid-2">
-      <section class="panel" aria-labelledby="streams-h">
-        <div class="panel-head">
-          <h2 id="streams-h">Stream tiers</h2>
-          <span class="meta">Read-only</span>
-        </div>
-        <table class="tiers">
-          <caption class="sr-only">Video tiers offered to Apple Home</caption>
-          <thead><tr><th scope="col">Tier</th><th scope="col">Resolution</th><th scope="col">Rate</th><th scope="col">Cap</th></tr></thead>
-          <tbody id="tiers"><tr><td colspan="4">—</td></tr></tbody>
-        </table>
-        <p class="note">Encoded by the camera in H.265. Lintel never re-encodes. Away from home, Apple’s relay switches between Medium and Low to suit the connection.</p>
-      </section>
-
-      <section class="panel" aria-labelledby="fps-h">
-        <div class="panel-head"><h2 id="fps-h">Frame rate</h2></div>
-        <p class="note">High and Medium run at Lintel’s <strong>FPS</strong> setting, <span id="fps-where">set on the camera’s Apps page</span>. The camera’s encoder has a fixed 4K budget: if a recorder such as an NVR also pulls its own 4K stream, set FPS to 15 so both run smoothly. A 4K live view in Home shares the recording stream and costs nothing extra.</p>
-      </section>
-    </div>
-    </div>
-
-    <div class="tabpanel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" tabindex="0" hidden>
-    <div class="grid grid-2">
-      <section class="panel" aria-labelledby="pairing-h">
-        <div class="panel-head"><h2 id="pairing-h">Apple Home</h2></div>
-        <p class="status" id="sys-pair"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></p>
-        <p class="hint" id="sys-pair-hint"></p>
-        <div class="actions" id="reset-area" hidden>
-          <button type="button" class="btn" id="reset" aria-expanded="false" aria-controls="reset-confirm">Remove from Apple Home…</button>
-          <div class="confirm" id="reset-confirm" role="group" aria-labelledby="reset-question" hidden>
-            <p id="reset-question">Remove this camera from Apple Home? Its recordings and settings in the Home app go with it. To use it again, add it back with the setup code.</p>
-            <div class="confirm-buttons">
-              <button type="button" class="btn btn-danger" id="reset-yes">Remove from Apple Home</button>
-              <button type="button" class="btn" id="reset-no">Cancel</button>
+        <section class="section preview" aria-labelledby="preview-h">
+          <div class="section-head">
+            <h2 id="preview-h">Preview</h2>
+            <span class="meta" id="snapshot-meta">Refreshes every 10 seconds</span>
+          </div>
+          <div class="section-body">
+            <div class="frame" id="frame">
+              <img id="snapshot" alt="" hidden>
+              <p class="frame-empty" id="frame-empty">Waiting for the first frame…</p>
             </div>
           </div>
-        </div>
-        <p class="error" id="reset-error" role="alert" hidden></p>
-      </section>
+        </section>
+      </div>
 
-      <section class="panel" aria-labelledby="system-h">
-        <div class="panel-head">
-          <h2 id="system-h">Camera load</h2>
-          <span class="meta">Up <span id="uptime">—</span></span>
-        </div>
-        <dl class="rows">
-          <div class="metered"><dt>Camera CPU</dt><dd id="camera-cpu">—</dd><dd class="meter" aria-hidden="true"><span id="camera-cpu-bar"></span></dd></div>
-          <div class="metered"><dt>Lintel CPU</dt><dd id="lintel-cpu">—</dd><dd class="meter" aria-hidden="true"><span id="lintel-cpu-bar"></span></dd></div>
-          <div class="metered"><dt>Camera memory</dt><dd id="camera-mem">—</dd><dd class="meter" aria-hidden="true"><span id="camera-mem-bar"></span></dd></div>
-          <div><dt>Lintel memory</dt><dd id="memory">—</dd></div>
-        </dl>
-        <details class="more">
-          <summary>Details</summary>
-          <dl class="rows">
-            <div><dt>Version</dt><dd id="sys-version">—</dd></div>
-            <div><dt>Goroutines</dt><dd id="goroutines">—</dd></div>
-          </dl>
-        </details>
-      </section>
-    </div>
-    </div>
-  </main>
+      <div class="tabpanel" role="tabpanel" id="panel-motion" aria-labelledby="tab-motion" tabindex="0" hidden>
+        <section class="section" aria-labelledby="motion-h">
+          <div class="section-head">
+            <h2 id="motion-h">Motion triggers</h2>
+            <span class="status" id="motion"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></span>
+          </div>
+          <div class="section-body">
+            <fieldset class="triggers" id="triggers" hidden>
+              <legend>Report motion to Apple Home from</legend>
+              <label class="trigger trigger-all">
+                <span class="trigger-text">
+                  <span class="trigger-name">All scenarios</span>
+                  <span class="trigger-sub">Includes scenarios added later</span>
+                </span>
+                <span class="saved" hidden>Saved</span>
+                <input type="checkbox" class="switch" id="motion-all">
+              </label>
+              <div class="trigger-list" id="trigger-list"></div>
+            </fieldset>
+            <p class="save-state" id="motion-save" aria-live="polite"></p>
 
-  <footer>
-    Lintel is open source (MIT) and builds on go2rtc. Not affiliated with Apple or Axis.
-  </footer>
+            <div id="motion-basic" hidden>
+              <p class="note">This camera has no Object Analytics scenarios or Video Motion Detection profiles, so Lintel reports its basic motion alarm. Create them on the camera to choose between them here.</p>
+              <ul class="sources" id="sources"></ul>
+            </div>
+
+            <p class="note">Apple Home decides whether motion becomes a saved clip, using this camera’s <strong>Recording Options</strong> in the Home app (for example, only when nobody is home).</p>
+            <p class="note">Zones, object types and sensitivity are set on the camera, in AXIS Object Analytics (line crossing, loitering, objects in an area) and AXIS Video Motion Detection (any movement in its area).</p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="events-h">
+          <div class="section-head">
+            <h2 id="events-h">Recent motion</h2>
+            <span class="meta">Since Lintel started</span>
+          </div>
+          <div class="section-body">
+            <ol class="events" id="events"></ol>
+            <p class="note first" id="events-empty">No motion yet.</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="panel-video" aria-labelledby="tab-video" tabindex="0" hidden>
+        <section class="section" aria-labelledby="streams-h">
+          <div class="section-head">
+            <h2 id="streams-h">Stream tiers</h2>
+            <span class="meta">Read-only</span>
+          </div>
+          <div class="section-body">
+            <table class="tiers">
+              <caption class="sr-only">Video tiers offered to Apple Home</caption>
+              <thead><tr><th scope="col">Tier</th><th scope="col">Resolution</th><th scope="col">Rate</th><th scope="col">Cap</th></tr></thead>
+              <tbody id="tiers"><tr><td colspan="4">—</td></tr></tbody>
+            </table>
+            <p class="note">Encoded by the camera in H.265. Lintel never re-encodes. Away from home, Apple’s relay switches between Medium and Low to suit the connection.</p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="fps-h">
+          <h2 class="section-head" id="fps-h">Frame rate</h2>
+          <div class="section-body">
+            <p class="note first">High and Medium run at Lintel’s <strong>FPS</strong> setting, <span id="fps-where">set on the camera’s Apps page</span>. The camera’s encoder has a fixed 4K budget: if a recorder such as an NVR also pulls its own 4K stream, set FPS to 15 so both run smoothly. A 4K live view in Home shares the recording stream and costs nothing extra.</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="tabpanel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" tabindex="0" hidden>
+        <section class="section" aria-labelledby="pairing-h">
+          <h2 class="section-head" id="pairing-h">Apple Home</h2>
+          <div class="section-body">
+            <p class="status" id="sys-pair"><span class="dot" aria-hidden="true"></span><span class="state-label">—</span></p>
+            <p class="hint" id="sys-pair-hint"></p>
+            <div class="actions" id="reset-area" hidden>
+              <button type="button" class="btn" id="reset" aria-expanded="false" aria-controls="reset-confirm">Remove from Apple Home…</button>
+              <div class="confirm" id="reset-confirm" role="group" aria-labelledby="reset-question" hidden>
+                <p id="reset-question">Remove this camera from Apple Home? Its recordings and settings in the Home app go with it. To use it again, add it back with the setup code.</p>
+                <div class="confirm-buttons">
+                  <button type="button" class="btn btn-danger" id="reset-yes">Remove from Apple Home</button>
+                  <button type="button" class="btn" id="reset-no">Cancel</button>
+                </div>
+              </div>
+            </div>
+            <p class="error" id="reset-error" role="alert" hidden></p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="system-h">
+          <div class="section-head">
+            <h2 id="system-h">Camera load</h2>
+            <span class="meta">Up <span id="uptime">—</span></span>
+          </div>
+          <div class="section-body">
+            <dl class="rows">
+              <div class="metered"><dt>Camera CPU</dt><dd id="camera-cpu">—</dd><dd class="meter" aria-hidden="true"><span id="camera-cpu-bar"></span></dd></div>
+              <div class="metered"><dt>Lintel CPU</dt><dd id="lintel-cpu">—</dd><dd class="meter" aria-hidden="true"><span id="lintel-cpu-bar"></span></dd></div>
+              <div class="metered"><dt>Camera memory</dt><dd id="camera-mem">—</dd><dd class="meter" aria-hidden="true"><span id="camera-mem-bar"></span></dd></div>
+              <div><dt>Lintel memory</dt><dd id="memory">—</dd></div>
+              <div><dt>Version</dt><dd id="sys-version">—</dd></div>
+              <div><dt>Goroutines</dt><dd id="goroutines">—</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <p class="footer-note">Lintel is open source (MIT) and builds on go2rtc. Not affiliated with Apple or Axis.</p>
+      </div>
+    </main>
+  </div>
 </body>
 </html>
