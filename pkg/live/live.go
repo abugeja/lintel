@@ -54,6 +54,7 @@ type session struct {
 	video      *srtp.Session
 	audio      *srtp.Session
 	cancel     context.CancelFunc
+	unregister func() // drops the HAP session's OnClose for this session
 	added      bool
 	audioAdded bool
 }
@@ -100,7 +101,7 @@ func (s *Server) Prepare(hs *hapsrv.Session, req securevideo.SetupEndpointsReque
 	return s.prepare(hs.LocalAddr(), hs.OnClose, req)
 }
 
-func (s *Server) prepare(localAddr net.Addr, onClose func(func()), req securevideo.SetupEndpointsRequest) (securevideo.SetupEndpointsResponse, error) {
+func (s *Server) prepare(localAddr net.Addr, onClose func(func()) func(), req securevideo.SetupEndpointsRequest) (securevideo.SetupEndpointsResponse, error) {
 	if req.IPv6 {
 		return securevideo.SetupEndpointsResponse{}, errors.New("live: IPv6 controllers are not supported yet")
 	}
@@ -134,7 +135,14 @@ func (s *Server) prepare(localAddr net.Addr, onClose func(func()), req securevid
 	}
 	s.sessions[req.Session] = sess
 	s.mu.Unlock()
-	onClose(func() { _ = s.Stop(req.Session) })
+	unregister := onClose(func() { _ = s.Stop(req.Session) })
+	s.mu.Lock()
+	if s.sessions[req.Session] == sess {
+		sess.unregister = unregister
+	} else {
+		unregister()
+	}
+	s.mu.Unlock()
 
 	return securevideo.SetupEndpointsResponse{
 		Session: req.Session, Status: 0, Address: ip,
@@ -221,6 +229,10 @@ func (s *Server) Stop(id securevideo.UUID) error {
 }
 
 func (s *Server) stopLocked(sess *session) {
+	if sess.unregister != nil {
+		sess.unregister()
+		sess.unregister = nil
+	}
 	if sess.cancel != nil {
 		sess.cancel()
 	}

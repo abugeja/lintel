@@ -172,7 +172,10 @@ func str(v any) string { s, _ := v.(string); return s }
 
 func (c *Conn) run() {
 	defer c.Close()
-	c.owner.OnClose(func() { _ = c.Close() })
+	// Unregister when this connection ends: the hub opens one per recording
+	// on a HAP session that lasts for days, and a registration would keep
+	// the connection and its buffers alive for that long.
+	defer c.owner.OnClose(func() { _ = c.Close() })()
 
 	// The first message must be control/hello.
 	m, err := c.readMessage()
@@ -189,6 +192,7 @@ func (c *Conn) run() {
 	for {
 		m, err := c.readMessage()
 		if err != nil {
+			c.srv.logf("hds: connection from %s closed", c.c.RemoteAddr())
 			return
 		}
 		c.dispatch(m)

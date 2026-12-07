@@ -17,16 +17,24 @@ import (
 )
 
 type fakeOwner struct {
-	key     []byte
-	mu      sync.Mutex
-	onClose []func()
+	key       []byte
+	mu        sync.Mutex
+	onClose   []func()
+	cancelled int
 }
 
 func (f *fakeOwner) SharedKey() []byte { return f.key }
-func (f *fakeOwner) OnClose(fn func()) {
+func (f *fakeOwner) OnClose(fn func()) func() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onClose = append(f.onClose, fn)
+	i := len(f.onClose) - 1
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.onClose[i] = nil
+		f.cancelled++
+	}
 }
 
 // controller is a minimal home-hub side of HDS for tests.
@@ -106,7 +114,18 @@ func connect(t *testing.T, s *Server, owner *fakeOwner) *controller {
 
 func newServer(t *testing.T, onOpen OpenHandler) *Server {
 	t.Helper()
-	s := &Server{OnOpen: onOpen, Logf: t.Logf}
+	// Connections log as they close, possibly after the test has returned;
+	// stop forwarding to t by then.
+	var logMu sync.Mutex
+	done := false
+	t.Cleanup(func() { logMu.Lock(); done = true; logMu.Unlock() })
+	s := &Server{OnOpen: onOpen, Logf: func(f string, a ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		if !done {
+			t.Logf(f, a...)
+		}
+	}}
 	s.Service()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -279,5 +298,30 @@ func TestSetupRejectsBadRequests(t *testing.T) {
 		if _, err := s.prepare(owner, req); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+}
+
+// Hubs open a data stream connection per recording on a HAP session that
+// lasts for days; each closed connection must drop its OnClose registration
+// or the session keeps it, and its buffers, alive.
+func TestClosedConnectionUnregisters(t *testing.T) {
+	s := newServer(t, func(req *OpenRequest) {})
+	owner := &fakeOwner{key: key()}
+	for i := 0; i < 3; i++ {
+		ctl := connect(t, s, owner)
+		_ = ctl.c.Close()
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		owner.mu.Lock()
+		n := owner.cancelled
+		owner.mu.Unlock()
+		if n == 3 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of 3 closed connections unregistered", n)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

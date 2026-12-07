@@ -44,7 +44,7 @@ type OpenHandler func(req *OpenRequest)
 // Owner is the HAP session an HDS connection belongs to.
 type Owner interface {
 	SharedKey() []byte
-	OnClose(func())
+	OnClose(func()) (cancel func())
 }
 
 // Server listens for HDS connections prepared through SetupDataStreamTransport.

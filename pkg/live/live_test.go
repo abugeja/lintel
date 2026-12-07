@@ -57,7 +57,7 @@ func TestLiveSRTP(t *testing.T) {
 	sid := securevideo.NameUUID("live-test")
 
 	var closers []func()
-	resp, err := srv.prepare(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, func(fn func()) { closers = append(closers, fn) },
+	resp, err := srv.prepare(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1}, func(fn func()) func() { closers = append(closers, fn); return func() {} },
 		securevideo.SetupEndpointsRequest{Session: sid, Address: "127.0.0.1", VideoPort: port, AudioPort: port,
 			Video: securevideo.SRTPParams{MasterKey: key, MasterSalt: salt},
 			Audio: securevideo.SRTPParams{MasterKey: key, MasterSalt: salt}})

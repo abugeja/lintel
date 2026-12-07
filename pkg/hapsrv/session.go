@@ -22,7 +22,8 @@ type Session struct {
 	mu      sync.Mutex
 	timed   map[uint64]time.Time // /prepare pid -> deadline
 	data    map[string]any
-	onClose []func()
+	onClose map[int]func()
+	nextFn  int
 	closed  bool
 }
 
@@ -55,15 +56,34 @@ func (s *Session) Take(key string) (any, bool) {
 	return v, ok
 }
 
-// OnClose registers fn to run when the session ends.
-func (s *Session) OnClose(fn func()) {
+// OnClose registers fn to run when the session ends. Call the returned
+// function once fn is no longer needed (whatever it closes ended first), so
+// a long-lived session does not keep it, and what it refers to, alive.
+func (s *Session) OnClose(fn func()) (cancel func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		go fn()
-		return
+		return func() {}
 	}
-	s.onClose = append(s.onClose, fn)
+	if s.onClose == nil {
+		s.onClose = map[int]func(){}
+	}
+	id := s.nextFn
+	s.nextFn++
+	s.onClose[id] = fn
+	return func() {
+		s.mu.Lock()
+		delete(s.onClose, id)
+		s.mu.Unlock()
+	}
+}
+
+// closers reports how many OnClose functions are registered (tests).
+func (s *Session) closers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.onClose)
 }
 
 // Close ends the session.
