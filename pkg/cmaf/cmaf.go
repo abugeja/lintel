@@ -62,9 +62,28 @@ type Config struct {
 	SensorUUID string // optional, names the sensor in the clip
 
 	Logf func(format string, args ...any)
+	// OnResult, if set, hears when a clip starts uploading and how it ended.
+	OnResult func(Result)
 
 	// Client overrides the HTTP client (tests). Nil: HTTP/2 with mTLS.
 	Client func(Credentials) (*http.Client, error)
+}
+
+// Result reports a clip's progress. Start is when the clip's first fragment
+// began (or the time the hub asked for, if it was declined).
+type Result struct {
+	Session  uint64 // folder number; 0 when the upload was declined
+	Start    time.Time
+	Done     bool          // false: uploading has begun
+	Segments int           // when Done
+	Duration time.Duration // when Done
+	Err      error         // when Done: why it failed or was declined
+}
+
+func (u *Uploader) result(r Result) {
+	if u.cfg.OnResult != nil {
+		u.cfg.OnResult(r)
+	}
 }
 
 // Uploader turns pulled recordings into uploaded clips.
@@ -194,26 +213,32 @@ func (u *Uploader) Start(session, ntp uint64) {
 	rec, first := u.findLocked(at)
 	if rec == nil {
 		u.logf("cmaf: hub asked to upload from %s, but no recording holds that time", at.Format("15:04:05.000"))
+		u.result(Result{Start: at, Done: true, Err: errors.New("no recording holds that time")})
 		return
 	}
 	creds, err := u.cfg.Credentials()
 	if err != nil {
 		u.logf("cmaf: declining upload: %v", err)
+		u.result(Result{Start: at, Done: true, Err: err})
 		return
 	}
 	n, err := u.cfg.NextSession()
 	if err != nil {
 		u.logf("cmaf: declining upload: %v", err)
+		u.result(Result{Start: at, Done: true, Err: err})
 		return
 	}
 	c, err := u.newClip(creds, n, rec)
 	if err != nil {
 		u.logf("cmaf: session_%d: %v", n, err)
+		u.result(Result{Session: n, Start: at, Done: true, Err: err})
 		return
 	}
 	u.clips[session] = c
 	rec.clips = append(rec.clips, c)
 	u.logf("cmaf: hub session %d -> session_%d, from %s", session, n, rec.frags[first].start().Format("15:04:05.000"))
+	c.from = rec.frags[first].start()
+	u.result(Result{Session: n, Start: c.from})
 	for _, f := range rec.frags[first:] {
 		c.offer(f)
 	}
@@ -271,6 +296,7 @@ type clip struct {
 	stopAt   time.Time // zero until Stop
 	closed   bool
 	done     chan struct{}
+	from     time.Time // first fragment's start, for Result
 }
 
 type job struct {
@@ -357,10 +383,14 @@ func (c *clip) isDone() bool {
 func (c *clip) run() {
 	defer close(c.done)
 	var first time.Time
-	failed := false
+	var failed error
+	finish := func(err error) {
+		c.u.result(Result{Session: c.n, Start: c.from, Done: true, Segments: len(c.segments), Duration: sum(c.segments), Err: err})
+	}
 	for j := range c.jobs {
-		if failed {
+		if failed != nil {
 			if j.close {
+				finish(failed)
 				return
 			}
 			c.u.mu.Lock()
@@ -371,13 +401,16 @@ func (c *clip) run() {
 		if j.close {
 			if !c.started {
 				c.u.logf("cmaf: session_%d: nothing to upload", c.n)
+				finish(errors.New("nothing to upload"))
 				return
 			}
 			if err := c.put(c.u.cfg.Track+"/index.m3u8", mimePlaylist, c.mediaPlaylist(true), 0); err != nil {
 				c.u.logf("cmaf: session_%d: closing playlist: %v", c.n, err)
+				finish(err)
 				return
 			}
 			c.u.logf("cmaf: session_%d uploaded: %d segments, %s", c.n, len(c.segments), sum(c.segments).Round(100*time.Millisecond))
+			finish(nil)
 			return
 		}
 		f := j.frag
@@ -395,7 +428,7 @@ func (c *clip) run() {
 			first = f.start()
 			if err := c.open(first); err != nil {
 				c.u.logf("cmaf: session_%d: %v", c.n, err)
-				failed = true
+				failed = err
 				continue
 			}
 			c.started = true
@@ -407,7 +440,7 @@ func (c *clip) run() {
 		}
 		if err != nil {
 			c.u.logf("cmaf: session_%d: segment %d: %v", c.n, seq, err)
-			failed = true
+			failed = err
 			continue
 		}
 		c.segments = append(c.segments, f.dur)

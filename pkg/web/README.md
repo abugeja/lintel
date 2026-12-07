@@ -11,7 +11,7 @@ memory, and a pairing reset. It polls `api/status` and refreshes the preview eve
 | `Serve(ctx, addr, backend)` | listens on `addr` until `ctx` ends |
 | `Handler(backend)` | the HTTP handler, for tests or embedding |
 | `Backend` | implemented by `cmd/lintel`: `Status()`, `ResetPairing()`, `Snapshot()`, `SetMotionTopics(topics)` |
-| `Status`, `Scenario` | the JSON shape of `api/status` |
+| `Status`, `Scenario`, `Tier`, `Event` | the JSON shape of `api/status`; `Event` is a motion event with the hub's verdict (`record`/`skip`) and the clip upload (`uploading`/`uploaded`/`failed`) |
 
 ## Routes
 

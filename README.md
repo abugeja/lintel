@@ -76,12 +76,13 @@ through unchanged:
 - **Local live view** over SRTP, on whichever tier the viewer selects.
 - **Remote viewing** over WebRTC through Apple's relay: a 1080p layer and a 640x360 layer, each
   protected with SFrame (RFC 9605).
-- **Motion from Object Analytics.** Pick which scenarios trigger recording on the settings page;
+- **Motion from Object Analytics.** Pick which scenarios are reported to Apple Home on the settings page;
   the basic motion alarm is used when the camera has no scenarios.
 - **Snapshots** over HDS (the iOS 27 path) and over HAP `/resource`.
 - **Camera microphone** (optional): Opus encoded by the camera, forwarded to local and remote viewers.
 - **Settings page** inside the Axis web interface: pairing QR and code, "Add to Apple Home" link,
-  preview, stream and viewer status, motion trigger picker, CPU and memory, pairing reset.
+  what happened to the last motion event (saved to iCloud, skipped, failed), recent events,
+  preview, hub and stream status, motion trigger picker, CPU and memory, removing it from Home.
 - **Pairing that recovers.** A pairing that iOS never uses is dropped after 3 minutes or replaced by
   the next attempt, so a failed add in the Home app needs no manual reset. The HAP port is kept
   across restarts so hubs reconnect to the address they already know.
@@ -399,13 +400,17 @@ On a PC nothing authenticates the page: keep `web_addr` on localhost or a truste
 
 Four tabs:
 
-- **Overview:** pairing state, QR code, setup code, an **Add to Apple Home** link (the `X-HM://`
-  setup URI) and **Reset pairing**; a preview refreshed every 10 seconds; recording buffer health,
-  viewers at home and away, connected HomeKit sessions, microphone.
-- **Motion:** motion state and the trigger picker ("All scenarios", or individual Object Analytics
-  scenarios and Video Motion Detection profiles).
-- **Video:** the stream tiers at the configured frame rate.
-- **System:** camera CPU and memory, Lintel CPU and memory, uptime.
+- **Overview:** before pairing, the QR code, setup code (with Copy) and an **Add to Apple Home**
+  link (the `X-HM://` setup URI). Once paired, the code folds away and **Last motion** says what
+  Apple Home did with the latest event: saved to iCloud (with the clip length), skipped by the
+  Home app's Recording Options, failed (with the reason), or never answered because no home hub
+  is connected. Below: a preview refreshed every 10 seconds, home hub, camera stream, viewers at
+  home and away, audio.
+- **Motion:** which scenarios are reported to Apple Home ("All scenarios", or individual Object
+  Analytics scenarios and Video Motion Detection profiles), and the last 10 motion events with
+  their outcomes.
+- **Video:** the stream tiers as the camera encodes them (read-only).
+- **System:** **Remove from Apple Home**; camera CPU and memory, Lintel CPU and memory, uptime.
 
 Pairing is guarded the HomeKit way: one pair-setup at a time, a growing delay after 10 wrong setup
 codes, and none at all after 100 until Lintel restarts or pairing is reset.

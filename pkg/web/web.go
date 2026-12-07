@@ -50,7 +50,10 @@ type Status struct {
 	MotionTopics   []string   `json:"motion_topics"` // topics being watched
 	MotionAll      bool       `json:"motion_all"`    // true: every scenario (no explicit choice)
 	Scenarios      []Scenario `json:"scenarios"`
-	FPS            int        `json:"fps"` // frame rate of the 4K and 1080p tiers
+	FPS            int        `json:"fps"`       // frame rate of the 4K and 1080p tiers
+	OnCamera       bool       `json:"on_camera"` // running as an ACAP (the Axis web interface is here)
+	Tiers          []Tier     `json:"tiers"`
+	Events         []Event    `json:"events"` // recent motion events, newest first
 	Uptime         string     `json:"uptime"`
 	MemoryMB       float64    `json:"memory_mb"`
 	Goroutines     int        `json:"goroutines"`
@@ -61,6 +64,26 @@ type Status struct {
 	LintelCPU       float64         `json:"lintel_cpu"`
 	CameraMemFreeMB float64         `json:"camera_mem_free_mb"`
 	System          *sysstat.Sample `json:"system,omitempty"` // raw counters
+}
+
+// Tier is a stream the camera encodes for Apple Home.
+type Tier struct {
+	Name    string `json:"name"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+	FPS     int    `json:"fps"`
+	MaxKbps int    `json:"max_kbps"`
+}
+
+// Event is a motion event and what Apple Home did with it.
+type Event struct {
+	Start       string   `json:"start"`         // RFC 3339
+	End         string   `json:"end,omitempty"` // empty while motion goes on
+	Sources     []string `json:"sources"`       // topics that fired
+	Verdict     string   `json:"verdict"`       // "", "record" (hub wants it) or "skip"
+	Upload      string   `json:"upload"`        // "", "uploading", "uploaded" or "failed"
+	UploadErr   string   `json:"upload_err,omitempty"`
+	ClipSeconds float64  `json:"clip_seconds,omitempty"`
 }
 
 // Backend is implemented by the app.

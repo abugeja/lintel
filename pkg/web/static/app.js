@@ -7,18 +7,26 @@ const STATE_CLASSES = ['ok', 'warn', 'bad', 'active', 'pulse'];
 const POLL_MS = 2000;
 const SNAPSHOT_MS = 10000;
 const TIMEOUT_MS = 6000;
+const PENDING_STUCK_MS = 2 * 60 * 1000;
 
 // ---------- Small helpers ----------
 
 function setState(el, cls, text) {
   el.classList.remove(...STATE_CLASSES);
   if (cls) el.classList.add(...cls.split(' '));
-  el.querySelector('.state-label').textContent = text;
+  const label = el.querySelector('.state-label');
+  if (label.textContent !== text) label.textContent = text;
 }
 
 function setText(id, text) {
   const el = $(id);
   if (el.textContent !== text) el.textContent = text;
+}
+
+// A row note: shown when there is something to say.
+function setNote(id, text) {
+  $(id).hidden = !text;
+  if (text) setText(id, text);
 }
 
 // Speak a change once, not on every poll.
@@ -64,6 +72,20 @@ function count(n) {
   return Number.isFinite(n) ? String(n) : '—';
 }
 
+function clock(d) {
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+// "just now", "4 min ago", "2 h ago", or a date for anything older.
+function ago(d, now) {
+  const s = Math.max(0, Math.round((now - d) / 1000));
+  if (s < 10) return 'just now';
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
 function scenarioName(topic, scenarios) {
   const s = (scenarios || []).find((x) => x.topic === topic);
   if (s && s.name) return s.name;
@@ -82,15 +104,23 @@ function meter(id, pct) {
   bar.classList.toggle('high', v >= 80);
 }
 
+function dot() {
+  const d = document.createElement('span');
+  d.className = 'dot';
+  d.setAttribute('aria-hidden', 'true');
+  return d;
+}
+
 // ---------- Status ----------
 
 let inFlight = false;
 let lastOK = 0;
 let failures = 0;
 let qrRequested = false;
+let last = null; // the latest status
 
 async function refresh() {
-  if (inFlight) return;
+  if (inFlight || document.hidden) return;
   inFlight = true;
   const polledAt = Date.now();
   const ctrl = new AbortController();
@@ -110,7 +140,15 @@ async function refresh() {
   }
   failures = 0;
   lastOK = Date.now();
+  last = s;
   render(s, polledAt);
+}
+
+// While Lintel is unreachable, nothing on the page can be changed: a save
+// would only fail.
+function setControlsEnabled(on) {
+  $('triggers').disabled = !on;
+  for (const id of ['reset', 'reset-yes']) $(id).disabled = !on;
 }
 
 function showOffline() {
@@ -118,10 +156,10 @@ function showOffline() {
   if (failures < 2 && lastOK) return;
   body.classList.add('offline');
   $('offline').hidden = false;
+  setControlsEnabled(false);
   setState($('conn'), 'bad', 'Offline');
   if (lastOK) {
-    const t = new Date(lastOK).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    setText('offline-detail', `Showing the status from ${t}. Retrying automatically.`);
+    setText('offline-detail', `Showing the status from ${clock(new Date(lastOK))}. Retrying automatically.`);
   } else {
     setText('offline-detail', 'Check that the camera is powered and on the network. Retrying automatically.');
     setState($('pair-state'), 'bad', 'Can’t reach Lintel');
@@ -132,13 +170,16 @@ function showOffline() {
 
 function render(s, polledAt) {
   const wasLoading = body.classList.contains('loading');
+  const wasOffline = body.classList.contains('offline');
   body.classList.remove('loading', 'offline');
   $('offline').hidden = true;
+  if (wasOffline || wasLoading) setControlsEnabled(true);
   setState($('conn'), 'ok', 'Connected');
   if (!wasLoading) announce('conn', 'Connected to Lintel');
   else spoken.conn = 'Connected to Lintel';
 
   setText('version', s.version ? `v${s.version}` : '');
+  setText('sys-version', s.version || '—');
   const name = s.name || 'Camera';
   setText('name', name);
   document.title = `${name} · Lintel`;
@@ -153,13 +194,17 @@ function render(s, polledAt) {
 
   renderPairing(s);
   renderNow(s);
+  renderLastEvent(s);
   renderMotion(s, polledAt);
+  renderEvents(s);
+  renderVideo(s);
   renderSystem(s);
-  if (s.fps) document.querySelectorAll('.tier-fps').forEach((el) => { el.textContent = s.fps; });
 }
 
 // The Home app handles X-HM:// setup links on iPhone, iPad and Mac.
 const appleDevice = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+let pendingSince = 0;
+let wasPaired = null;
 
 function renderPairing(s) {
   const pending = !!s.pairing_pending;
@@ -170,44 +215,159 @@ function renderPairing(s) {
   $('reset-area').hidden = !paired;
   $('add-area').hidden = paired || !appleDevice || !s.setup_uri;
   if (s.setup_uri) $('add-home').href = s.setup_uri;
+
+  // Unpaired, the code is the point of the page; paired, it folds away
+  // (opened again only if the user asks).
+  if (paired !== wasPaired) $('code-details').open = !paired;
+  wasPaired = paired;
+
+  pendingSince = pending ? (pendingSince || Date.now()) : 0;
+  let cls;
+  let label;
+  let hint;
   if (pending) {
-    setState($('pair-state'), 'warn', 'Finishing pairing…');
-    setText('pair-hint', 'Finish adding the camera in the Home app. If it didn’t work, just try again: Lintel clears an unfinished pairing by itself.');
-    announce('pair', 'Finishing pairing');
+    cls = 'warn';
+    label = 'Finishing pairing…';
+    hint = Date.now() - pendingSince > PENDING_STUCK_MS
+      ? 'Didn’t finish? Start again in the Home app. Lintel clears an unfinished pairing by itself.'
+      : 'Finish adding the camera in the Home app.';
   } else if (paired) {
-    const hub = s.sessions > 0;
-    setState($('pair-state'), 'ok', 'Paired with Apple Home');
-    setText('pair-hint', hub
-      ? 'A home hub is connected. Choose recording options for this camera in the Home app.'
-      : 'Paired. Waiting for a home hub to connect.');
-    announce('pair', 'Paired with Apple Home');
+    cls = 'ok';
+    label = 'Paired with Apple Home';
+    hint = s.sessions > 0
+      ? 'Choose when it records in the Home app: the camera’s Recording Options.'
+      : 'Waiting for a home hub. Recording needs a HomePod or Apple TV set up as a home hub.';
   } else {
-    setState($('pair-state'), 'warn', 'Ready to pair');
-    setText('pair-hint', 'Add this camera to Apple Home in three steps.');
-    announce('pair', 'Ready to pair');
+    cls = 'warn';
+    label = 'Ready to pair';
+    hint = 'Add this camera to Apple Home in three steps.';
   }
+  setState($('pair-state'), cls, label);
+  setText('pair-hint', hint);
+  announce('pair', label);
+
+  setState($('sys-pair'), paired ? 'ok' : 'warn', paired ? 'Paired with Apple Home' : (pending ? 'Finishing pairing' : 'Not paired'));
+  setText('sys-pair-hint', paired
+    ? 'Removing it here is the same as removing it in the Home app.'
+    : 'Add it to Apple Home from the Overview tab.');
 }
 
 function renderNow(s) {
+  const hubs = s.sessions || 0;
+  if (!s.paired) {
+    setState($('hubs'), null, 'Not paired');
+    setNote('hubs-note', '');
+  } else if (hubs > 0) {
+    setState($('hubs'), 'ok', hubs === 1 ? 'Connected' : `${hubs} connected`);
+    setNote('hubs-note', '');
+  } else {
+    setState($('hubs'), 'warn', 'None');
+    setNote('hubs-note', 'Recording is paused until a home hub connects.');
+  }
+
   let label;
   let cls;
   if (s.stream_ok) { label = 'Live'; cls = 'ok pulse'; }
   else if (s.stream_err) { label = 'Reconnecting'; cls = 'warn'; }
   else { label = 'Starting'; cls = null; }
   setState($('stream'), cls, label);
-  announce('stream', `Recording buffer ${label.toLowerCase()}`);
-
-  const detail = $('stream-detail');
-  const note = s.stream_ok
+  announce('stream', `Camera stream ${label.toLowerCase()}`);
+  setNote('stream-detail', s.stream_ok
     ? (s.last_frame ? `Last frame ${s.last_frame} ago` : '')
-    : (s.stream_err || '');
-  detail.hidden = !note;
-  if (note) setText('stream-detail', note);
+    : (s.stream_err || ''));
 
-  setText('viewers', count(s.viewers));
-  setText('remote', count(s.remote));
-  setText('sessions', count(s.sessions));
+  setText('viewers', `${count(s.viewers)} at home · ${count(s.remote)} away`);
   setText('audio', s.audio ? 'On' : 'Off');
+  setNote('audio-note', s.audio ? '' : (s.on_camera
+    ? 'Turn it on in Lintel’s settings on the camera’s Apps page.'
+    : 'Turn it on with "audio" in the config.'));
+}
+
+// ---------- Motion events ----------
+
+// What Apple Home did with an event: [state class, text].
+function outcome(e, s, now) {
+  const ended = e.end ? new Date(e.end) : null;
+  const since = ended ? now - ended : 0;
+  switch (e.upload) {
+    case 'uploaded': {
+      const secs = Math.round(e.clip_seconds || 0);
+      return ['ok', secs ? `Saved to iCloud · ${secs} s clip` : 'Saved to iCloud'];
+    }
+    case 'uploading': return ['active', 'Saving clip to iCloud…'];
+    case 'failed': return ['bad', `Clip not saved: ${e.upload_err || 'upload failed'}`];
+    default:
+  }
+  if (e.verdict === 'skip') return [null, 'Not recorded: the Home app’s Recording Options skipped it'];
+  if (e.verdict === 'record') {
+    return since > 2 * 60 * 1000
+      ? ['warn', 'Home asked to record, but never asked for the clip']
+      : ['active', 'Home is recording…'];
+  }
+  if (!ended) return ['active', 'Motion now · told Apple Home'];
+  if (!s.paired) return [null, 'Not sent: not paired with Apple Home'];
+  if (!s.sessions) return ['warn', 'Not recorded: no home hub connected'];
+  if (since < 30 * 1000) return [null, 'Waiting for the home hub…'];
+  return ['warn', 'The home hub didn’t respond'];
+}
+
+function sourcesText(e, s) {
+  const names = (e.sources || []).map((t) => scenarioName(t, s.scenarios));
+  return names.length ? names.join(', ') : 'Motion';
+}
+
+function renderLastEvent(s) {
+  const box = $('last-event');
+  const e = (s.events || [])[0];
+  box.hidden = !s.paired || !!s.pairing_pending;
+  if (box.hidden) return;
+  const now = Date.now();
+  if (!e) {
+    setState($('last-outcome'), null, 'No motion since Lintel started');
+    setText('last-when', `Started ${formatUptime(s.uptime)} ago`);
+    return;
+  }
+  const [cls, text] = outcome(e, s, now);
+  setState($('last-outcome'), cls, text);
+  const start = new Date(e.start);
+  setText('last-when', `${sourcesText(e, s)} · ${ago(start, now)} (${clock(start)})`);
+  announce('event', text);
+}
+
+function renderEvents(s) {
+  const events = s.events || [];
+  const list = $('events');
+  $('events-empty').hidden = events.length > 0;
+  const now = Date.now();
+  const rows = events.map((e) => {
+    const [cls, text] = outcome(e, s, now);
+    const start = new Date(e.start);
+    return { key: `${e.start}|${cls}|${text}|${ago(start, now)}`, e, cls, text, start };
+  });
+  const key = rows.map((r) => r.key).join('\n');
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(...rows.map(({ e, cls, text, start }) => {
+    const li = document.createElement('li');
+    const head = document.createElement('div');
+    head.className = 'event-head';
+    const what = document.createElement('span');
+    what.className = 'event-what';
+    what.textContent = sourcesText(e, s);
+    const when = document.createElement('time');
+    when.dateTime = e.start;
+    when.className = 'meta';
+    when.textContent = `${clock(start)} · ${ago(start, now)}`;
+    head.append(what, when);
+    const out = document.createElement('p');
+    out.className = `status outcome ${cls || ''}`.trim();
+    const label = document.createElement('span');
+    label.className = 'state-label';
+    label.textContent = text;
+    out.append(dot(), label);
+    li.append(head, out);
+    return li;
+  }));
 }
 
 // ---------- Motion triggers ----------
@@ -222,11 +382,14 @@ const motionEdit = {
   settledAt: 0,     // when the last save finished; older polls are stale
   timer: 0,
   topics: [],       // every topic shown as a checkbox, in display order
+  changed: null,    // the row the user last changed, to mark it saved
 };
 
 function renderMotion(s, polledAt) {
-  setState($('motion'), s.motion ? 'active' : null, s.motion ? 'Motion detected' : 'Clear');
+  const label = s.motion ? 'Motion detected' : 'No motion';
+  setState($('motion'), s.motion ? 'active' : null, label);
   $('tab-motion-dot').classList.toggle('on', !!s.motion);
+  $('tab-motion').setAttribute('aria-label', s.motion ? 'Motion, motion detected' : 'Motion');
 
   const scenarios = s.scenarios || [];
   const watched = s.motion_topics || [];
@@ -265,6 +428,18 @@ function renderMotion(s, polledAt) {
     $('motion-all').checked = all;
     const set = new Set(watched);
     for (const box of list.querySelectorAll('input')) box.checked = all || set.has(box.value);
+    showAllState(all);
+  }
+}
+
+// With All on, each scenario is included and can't be unticked on its own.
+function showAllState(all) {
+  for (const row of $('trigger-list').children) {
+    row.classList.toggle('included', all);
+    const box = row.querySelector('input');
+    box.disabled = all;
+    if (all) box.checked = true;
+    row.querySelector('.trigger-sub').hidden = !all;
   }
 }
 
@@ -280,15 +455,20 @@ function triggerRow(topic, name) {
   const title = document.createElement('span');
   title.className = 'trigger-name';
   title.textContent = name;
-  text.append(title);
+  const sub = document.createElement('span');
+  sub.className = 'trigger-sub';
+  sub.textContent = 'Included by All scenarios';
+  sub.hidden = true;
+  text.append(title, sub);
   const live = document.createElement('span');
   live.className = 'live';
   live.hidden = true;
-  const dot = document.createElement('span');
-  dot.className = 'dot';
-  dot.setAttribute('aria-hidden', 'true');
-  live.append(dot, document.createTextNode('Detecting'));
-  label.append(box, text, live);
+  live.append(dot(), document.createTextNode('Motion now'));
+  const saved = document.createElement('span');
+  saved.className = 'saved';
+  saved.hidden = true;
+  saved.textContent = 'Saved';
+  label.append(box, text, live, saved);
   return label;
 }
 
@@ -301,16 +481,13 @@ function renderBasicSources(topics, active, scenarios) {
     const li = document.createElement('li');
     const on = active.has(t);
     if (on) li.className = 'on';
-    const dot = document.createElement('span');
-    dot.className = 'dot';
-    dot.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span');
     label.textContent = scenarioName(t, scenarios);
-    li.append(dot, label);
+    li.append(dot(), label);
     if (on) {
       const tag = document.createElement('span');
       tag.className = 'firing';
-      tag.textContent = 'Detecting';
+      tag.textContent = 'Motion now';
       li.append(tag);
     }
     return li;
@@ -318,13 +495,22 @@ function renderBasicSources(topics, active, scenarios) {
 }
 
 let saveStateTimer = 0;
-function setSaveState(cls, text) {
+function setSaveState(cls, text, keep) {
   const el = $('motion-save');
   clearTimeout(saveStateTimer);
-  if (cls === 'ok') saveStateTimer = setTimeout(() => { el.textContent = ''; }, 6000);
+  if (!keep && cls !== 'bad') saveStateTimer = setTimeout(() => { el.textContent = ''; }, 8000);
   el.className = `save-state ${cls || ''}`.trim();
   el.setAttribute('role', cls === 'bad' ? 'alert' : 'status');
   el.textContent = text;
+}
+
+// A short "Saved" beside the row that was changed, where the eye already is.
+function markSaved(row) {
+  if (!row || !row.isConnected) return;
+  const tag = row.querySelector('.saved');
+  tag.hidden = false;
+  clearTimeout(tag.timer);
+  tag.timer = setTimeout(() => { tag.hidden = true; }, 2000);
 }
 
 function wireMotion() {
@@ -333,10 +519,13 @@ function wireMotion() {
   const boxes = () => [...list.querySelectorAll('input')];
 
   all.addEventListener('change', () => {
-    // All on: every box reads as watched. All off: start from every scenario
-    // explicitly, so nothing changes until the user unticks one.
+    // All on: every scenario is included. All off: start from every
+    // scenario chosen explicitly, so nothing changes until one is unticked;
+    // only scenarios added later stop being included.
     for (const b of boxes()) b.checked = true;
-    queueSave();
+    showAllState(all.checked);
+    motionEdit.changed = all.closest('.trigger');
+    queueSave(all.checked ? '' : 'Choose scenarios below. Scenarios added later won’t be included.');
   });
 
   list.addEventListener('change', (e) => {
@@ -350,13 +539,14 @@ function wireMotion() {
       return;
     }
     all.checked = false;
-    queueSave();
+    motionEdit.changed = e.target.closest('.trigger');
+    queueSave('');
   });
 }
 
-function queueSave() {
+function queueSave(message) {
   motionEdit.dirty = true;
-  setSaveState('', 'Saving…');
+  motionEdit.message = message;
   clearTimeout(motionEdit.timer);
   // A short pause lets several quick clicks become one save.
   motionEdit.timer = setTimeout(saveMotion, 500);
@@ -367,6 +557,8 @@ async function saveMotion() {
   const topics = $('motion-all').checked
     ? []
     : [...$('trigger-list').querySelectorAll('input')].filter((b) => b.checked).map((b) => b.value);
+  const row = motionEdit.changed;
+  const message = motionEdit.message;
   motionEdit.dirty = false;
   motionEdit.saving = true;
   $('triggers').setAttribute('aria-busy', 'true');
@@ -377,7 +569,11 @@ async function saveMotion() {
       body: JSON.stringify({ topics }),
     });
     if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
-    if (!motionEdit.dirty) setSaveState('ok', topics.length ? 'Saved. Recording on the chosen scenarios.' : 'Saved. Recording on every scenario.');
+    if (!motionEdit.dirty) {
+      markSaved(row);
+      if (message) setSaveState('', message, true);
+      else setSaveState('ok', topics.length ? 'Saved.' : 'Saved. Reporting every scenario.');
+    }
   } catch (e) {
     // Drop the local edit so the next poll shows what the camera really uses.
     if (!motionEdit.dirty) setSaveState('bad', `Couldn’t save: ${e.message}. Showing the current setting.`);
@@ -388,6 +584,47 @@ async function saveMotion() {
     $('triggers').removeAttribute('aria-busy');
   }
 }
+
+// ---------- Video ----------
+
+function renderVideo(s) {
+  const tiers = s.tiers || [];
+  const tbody = $('tiers');
+  const key = JSON.stringify(tiers);
+  if (tiers.length && tbody.dataset.key !== key) {
+    tbody.dataset.key = key;
+    tbody.replaceChildren(...tiers.map((t) => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th');
+      th.scope = 'row';
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = t.name;
+      th.append(pill);
+      const cells = [`${t.width} × ${t.height}`, `${t.fps} fps`, `${(t.max_kbps / 1000).toFixed(1)} Mbps`];
+      tr.append(th, ...cells.map((c) => {
+        const td = document.createElement('td');
+        td.textContent = c;
+        return td;
+      }));
+      return tr;
+    }));
+  }
+  // On the camera, link straight to where the setting lives.
+  const where = $('fps-where');
+  if (s.on_camera && !where.querySelector('a')) {
+    const a = document.createElement('a');
+    a.href = '/camera/index.html#/apps';
+    a.target = '_top';
+    a.textContent = 'the camera’s Apps page';
+    where.replaceChildren('set in Lintel’s settings on ', a);
+  } else if (!s.on_camera && where.dataset.pc !== '1') {
+    where.dataset.pc = '1';
+    where.textContent = 'set with "fps" in the config';
+  }
+}
+
+// ---------- System ----------
 
 function renderSystem(s) {
   setText('uptime', formatUptime(s.uptime));
@@ -418,7 +655,7 @@ function renderSystem(s) {
   meter('camera-mem-bar', totalMB ? 100 * (1 - free / totalMB) : 0);
 }
 
-// ---------- Pairing code image ----------
+// ---------- Pairing code ----------
 
 function wireQR() {
   const img = $('qr');
@@ -434,12 +671,51 @@ function wireQR() {
   });
 }
 
+// The camera serves plain HTTP, where navigator.clipboard is unavailable;
+// fall back to a selection copy.
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('copy failed');
+}
+
+function wireCopy() {
+  let timer = 0;
+  $('copy-code').addEventListener('click', async () => {
+    const digits = $('code').textContent.replace(/\D/g, '');
+    if (digits.length !== 8) return;
+    try {
+      await copyText(digits);
+      setText('copy-state', 'Copied');
+    } catch {
+      setText('copy-state', 'Couldn’t copy. Select the code instead.');
+    }
+    clearTimeout(timer);
+    timer = setTimeout(() => setText('copy-state', ''), 3000);
+  });
+}
+
 // ---------- Preview ----------
 
 let snapshotBusy = false;
 
+function overviewShown() {
+  return !$('panel-overview').hidden;
+}
+
 function refreshSnapshot() {
-  if (snapshotBusy || document.hidden) return;
+  if (snapshotBusy || document.hidden || !overviewShown()) return;
   snapshotBusy = true;
   const img = $('snapshot');
   const next = new Image();
@@ -449,8 +725,7 @@ function refreshSnapshot() {
     img.alt = `Snapshot from ${$('name').textContent}`;
     img.hidden = false;
     $('frame-empty').hidden = true;
-    const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    setText('snapshot-meta', `Updated ${t}`);
+    setText('snapshot-meta', `Updated ${clock(new Date())}`);
   };
   next.onerror = () => {
     snapshotBusy = false;
@@ -463,7 +738,7 @@ function refreshSnapshot() {
   next.src = `snapshot.jpg?t=${Date.now()}`;
 }
 
-// ---------- Reset pairing ----------
+// ---------- Remove from Apple Home ----------
 
 function wireReset() {
   const resetBtn = $('reset');
@@ -497,21 +772,27 @@ function wireReset() {
     no.disabled = true;
     yes.textContent = 'Removing…';
     box.setAttribute('aria-busy', 'true');
+    let removed = false;
     try {
       const r = await fetch('api/reset-pairing', { method: 'POST', headers: { 'X-Lintel': '1' } });
       if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      removed = true;
       close(false);
-      $('main').focus();
     } catch (e) {
       close(true);
-      err.textContent = `Couldn’t reset pairing: ${e.message}. Try again.`;
+      err.textContent = `Couldn’t remove it: ${e.message}. Try again.`;
       err.hidden = false;
     } finally {
       yes.disabled = false;
       no.disabled = false;
       yes.textContent = 'Remove from Apple Home';
       box.removeAttribute('aria-busy');
-      refresh();
+      await refresh();
+    }
+    // Next step is adding it again, which happens on Overview.
+    if (removed) {
+      selectTab($('tab-overview'), false);
+      $('main').focus();
     }
   });
 }
@@ -520,9 +801,11 @@ function wireReset() {
 
 // One section at a time; the URL hash (#motion, #video, #system) keeps the
 // choice across reloads. Arrow keys, Home and End move between tabs.
+let selectTab = () => {};
+
 function wireTabs() {
   const tabs = [...document.querySelectorAll('[role="tab"]')];
-  const select = (tab, focus) => {
+  selectTab = (tab, focus) => {
     for (const t of tabs) {
       const on = t === tab;
       t.setAttribute('aria-selected', on);
@@ -533,25 +816,27 @@ function wireTabs() {
     const name = tab.id.slice(4);
     const hash = name === 'overview' ? '' : `#${name}`;
     if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
+    if (name === 'overview') refreshSnapshot();
   };
   const fromHash = () => $(`tab-${location.hash.slice(1)}`) || tabs[0];
   tabs.forEach((t, i) => {
-    t.addEventListener('click', () => select(t, false));
+    t.addEventListener('click', () => selectTab(t, false));
     t.addEventListener('keydown', (e) => {
       const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
       if (next === undefined) return;
       e.preventDefault();
-      select(tabs[(next + tabs.length) % tabs.length], true);
+      selectTab(tabs[(next + tabs.length) % tabs.length], true);
     });
   });
-  window.addEventListener('hashchange', () => select(fromHash(), false));
-  select(fromHash(), false);
+  window.addEventListener('hashchange', () => selectTab(fromHash(), false));
+  selectTab(fromHash(), false);
 }
 
 // ---------- Start ----------
 
 wireTabs();
 wireQR();
+wireCopy();
 wireReset();
 wireMotion();
 refresh();

@@ -99,6 +99,8 @@ type app struct {
 	motionCancel context.CancelFunc
 	sys          sysstat.Sample // latest reading
 	cpu          sysstat.Rate   // over the last sampling interval
+	events       []*event       // recent motion events, oldest first
+	tiers        []web.Tier     // what the camera encodes, for the page
 }
 
 func run(ctx context.Context, cfg *Config) error {
@@ -111,6 +113,13 @@ func run(ctx context.Context, cfg *Config) error {
 		tierHigh:   {Width: 3840, Height: 2160, FPS: fps, MaxKbps: 5000, GOP: 2 * fps},
 		tierMedium: {Width: 1920, Height: 1080, FPS: fps, MaxKbps: 1800, GOP: 2 * fps},
 		tierLow:    {Width: 640, Height: 360, FPS: 15, MaxKbps: 190, GOP: 30},
+	}
+	for _, t := range []struct {
+		id   uint32
+		name string
+	}{{tierHigh, "High"}, {tierMedium, "Medium"}, {tierLow, "Low"}} {
+		ct := camTiers[t.id]
+		a.tiers = append(a.tiers, web.Tier{Name: t.name, Width: ct.Width, Height: ct.Height, FPS: ct.FPS, MaxKbps: ct.MaxKbps})
 	}
 	// Advertised tiers use the frame rates in Apple's guide; iOS reads the real
 	// rate from the stream.
@@ -169,6 +178,7 @@ func run(ctx context.Context, cfg *Config) error {
 		Track:       "high", Width: 3840, Height: 2160, PeakKbps: 5000, AvgKbps: 4500,
 		SensorUUID: sensor.String(),
 		Logf:       log.Printf,
+		OnResult:   a.clipResult,
 	})
 
 	a.sv, err = securevideo.New(securevideo.Config{
@@ -189,6 +199,9 @@ func run(ctx context.Context, cfg *Config) error {
 			AudioCodec:  securevideo.AudioAACLC, AudioRates: []uint8{securevideo.Rate32k}, AudioChannels: 1,
 		},
 		HDS: data, Live: a.live, Recorder: a.rec, WebRTC: a.rtc,
+		OnActivity: func(c securevideo.ActivityCommand) {
+			a.hubVerdict(securevideo.NTPTime(c.Start), c.Activity != securevideo.ActivityShouldNotRecord)
+		},
 		OnUpload: func(u securevideo.UploadCommand) {
 			switch u.Command {
 			case securevideo.UploadStart:
@@ -412,6 +425,7 @@ func (a *app) setMotion(active bool) {
 	if active && changed {
 		a.motionSince = time.Now()
 	}
+	a.motionEventLocked(active)
 	a.mu.Unlock()
 	if changed {
 		log.Printf("motion: %v", active)
@@ -482,6 +496,9 @@ func (a *app) Status() web.Status {
 		Uptime:         time.Since(a.started).Round(time.Second).String(),
 		MemoryMB:       float64(m.Sys) / (1 << 20),
 		Goroutines:     runtime.NumGoroutine(),
+		OnCamera:       a.cfg.onCamera,
+		Tiers:          a.tiers,
+		Events:         a.eventsLocked(),
 	}
 	if a.sys.CPUTotal > 0 {
 		sys := a.sys
