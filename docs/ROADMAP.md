@@ -87,5 +87,7 @@ Earlier exploration, kept for reference:
       motion source picker, resource meters, reset pairing. Light and dark themes.
 - [ ] Signed release build. AXIS OS 13 will only accept signed ACAPs.
 - [x] Docs: install, configure, pair, troubleshoot (README, per-package READMEs, testing guide).
+- [x] Version 1.0 (2026-12-08): pairing, live view at home and away, and 4K clips to iCloud
+      running unattended on the reference camera; fixed a data stream connection leak first.
 - [ ] A short demo video.
 - [ ] Upstream fixes to go2rtc where they belong.

@@ -39,9 +39,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # 0.x versions and tags with a suffix (v1.1.0-rc1) are pre-releases.
+          pre=""
+          case "$GITHUB_REF_NAME" in v0.*|*-*) pre="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/* --title "Lintel $GITHUB_REF_NAME" \
-            --notes-file - --prerelease <<'NOTES'
-          Pre-release. 4K HomeKit Secure Video for Axis cameras, running on the camera.
+            --notes-file - $pre <<'NOTES'
+          4K HomeKit Secure Video for Axis cameras, running on the camera.
 
           **On the camera:** install `Lintel_*_aarch64.eap` from the camera's **Apps** page (turn on
           **Allow unsigned apps** first; the package is not yet signed). Tested on the AXIS P1468-LE

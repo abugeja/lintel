@@ -512,7 +512,7 @@ network; see [cmd/lintel-lab](cmd/lintel-lab/README.md) and the [testing guide](
 
 ## Status and limitations
 
-Pre-release (version 0.3.x). On the reference camera (AXIS P1468-LE, AXIS OS 12) with iOS 27, the
+Version 1. On the reference camera (AXIS P1468-LE, AXIS OS 12) with iOS 27, the
 Home app pairs it, shows live view at home and away through Apple's relay, and records motion
 events as 4K clips uploaded to iCloud ([lab notes](docs/lab/2026-12-07-on-camera.md)).
 
