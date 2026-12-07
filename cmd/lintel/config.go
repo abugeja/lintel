@@ -42,7 +42,9 @@ type Config struct {
 	// MotionHoldSeconds clears motion if the camera never reports it ended.
 	MotionHoldSeconds int `json:"motion_hold_seconds"`
 
-	// FPS is the camera's capture rate (25 for 50 Hz, 30 for 60 Hz).
+	// FPS is the frame rate of the 4K and 1080p tiers: the capture rate (25
+	// for 50 Hz, 30 for 60 Hz) or lower. The camera's encoder has a fixed 4K
+	// budget, so a second 4K client such as an NVR needs Lintel below it.
 	FPS int `json:"fps"`
 
 	// Audio forwards the camera's microphone (Opus, encoded by the camera) to
@@ -208,8 +210,8 @@ func (c *Config) validate() error {
 	if len(strings.ReplaceAll(c.Pin, "-", "")) != 8 {
 		errs = append(errs, `pin must be 8 digits, e.g. "123-45-678"`)
 	}
-	if c.FPS != 25 && c.FPS != 30 {
-		errs = append(errs, "fps must be 25 or 30")
+	if c.FPS < 10 || c.FPS > 30 {
+		errs = append(errs, "fps must be 10 to 30")
 	}
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))

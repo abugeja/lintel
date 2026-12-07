@@ -64,8 +64,12 @@ through unchanged:
 
 - **HomeKit Secure Video in 4K.** Clips are HEVC fragmented MP4 (`hvc1`, a `prft` box before every
   `moof`), delivered over HomeKit Data Stream (HDS) from a GOP-aligned pre-buffer held in RAM.
-- **Three tiers encoded by the camera.** 3840x2160 and 1920x1080 at the capture rate (25 or 30 fps),
-  and 640x360 at 15 fps, all H.265.
+- **Three tiers encoded by the camera.** 3840x2160 and 1920x1080 at `FPS` (the capture rate by
+  default), and 640x360 at 15 fps, all H.265. Identical requests share one encode, so a 4K live
+  view rides on the always-on 4K recording stream.
+- **The encoder's 4K budget is shared.** On the P1468-LE (4K at 25 fps capture), Lintel's 4K at
+  25 fps plus an NVR's 4K at 25 fps is more than the encoder delivers, and the camera drops about a
+  third of the NVR's frames (measured 18 fps of 25). Lintel at `FPS=15` leaves the NVR a clean 25.
 - **Local live view** over SRTP, on whichever tier the viewer selects.
 - **Remote viewing** over WebRTC through Apple's relay: a 1080p layer and a 640x360 layer, each
   protected with SFrame (RFC 9605).
@@ -268,7 +272,7 @@ Set in the app's settings in the Axis web interface (parameter group `root.Linte
 | `Name` | `Front Camera` | Name shown in the Home app |
 | `Pin` | empty | Setup code `123-45-678`. Empty: a random code is generated once and kept in `localdata/pin` |
 | `MotionTopics` | empty | Comma-separated VAPIX event topics that drive motion. Empty: every Object Analytics scenario. Also written by the settings page's motion picker |
-| `FPS` | `25` | Camera capture rate: `25` (50 Hz) or `30` (60 Hz) |
+| `FPS` | `25` | Frame rate of the 4K and 1080p tiers, 10 to 30: the capture rate (`25` at 50 Hz, `30` at 60 Hz) or lower. Use `15` when an NVR also records 4K (see below) |
 | `Audio` | `no` | `yes` forwards the camera microphone. Enable audio on the camera first |
 | `Debug` | `no` | `yes` logs every HomeKit request |
 
@@ -295,7 +299,7 @@ See [`lintel.example.json`](lintel.example.json).
 | `camera.firmware` | `1.0.0` | Reported to HomeKit |
 | `motion_topics` | `[]` | VAPIX event topic filters. Empty: every Object Analytics scenario, or `tns1:VideoSource/MotionAlarm` when there are none |
 | `motion_hold_seconds` | `60` | Clears motion if the camera never reports the end |
-| `fps` | `25` | `25` or `30` |
+| `fps` | `25` | 10 to 30, as `FPS` above |
 | `audio` | `false` | Forward the camera microphone |
 | `debug` | `false` | Log every HomeKit request (same as `-debug`) |
 
