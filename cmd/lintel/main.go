@@ -232,7 +232,9 @@ func run(ctx context.Context, cfg *Config) error {
 	}
 
 	log.Printf("Lintel %s for %s (%s)", version, cfg.Name, cfg.Camera.Host)
-	log.Printf("pair in the Home app with code %s (%s)", cfg.Pin, a.hap.SetupURI())
+	// The setup code stays out of the log; it is in the config and on the
+	// settings page.
+	log.Printf("pair in the Home app with the setup code from the settings page or config")
 
 	var wg sync.WaitGroup
 	start := func(name string, fn func() error) {

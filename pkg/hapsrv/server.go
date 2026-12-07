@@ -3,6 +3,7 @@ package hapsrv
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -793,7 +794,9 @@ func (s *Server) pairings(sess *Session, body []byte) (int, string, []byte) {
 }
 
 // debugLog prints a request and its response, naming characteristics by
-// their type so the log reads "8053 write r=true -> 207".
+// their type so the log reads "8053 write r=true -> 207". It never prints
+// the contents of a value: TLV8 values carry SFrame, SRTP, data stream and
+// camera keys, so they appear only as their tags and lengths.
 func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status int, out []byte) {
 	name := func(iid uint64) string {
 		if c := s.acc.find(iid); c != nil {
@@ -814,7 +817,7 @@ func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status 
 				what = "subscribe"
 			}
 			s.logf("hap %s: PUT %s %s ev=%v r=%v value=%s -> %d %s", who, name(it.IID), what,
-				it.Events != nil && *it.Events, it.Response, trim(it.Value), status, trim(out))
+				it.Events != nil && *it.Events, it.Response, redactValue(it.Value), status, redactBody(out))
 		}
 	case req.URL.Path == "/characteristics":
 		var ids []string
@@ -823,15 +826,67 @@ func (s *Server) debugLog(sess *Session, req *http.Request, body []byte, status 
 			n, _ := strconv.ParseUint(i, 10, 64)
 			ids = append(ids, name(n))
 		}
-		s.logf("hap %s: GET %s %s -> %d %s", who, strings.Join(ids, ","), req.URL.RawQuery, status, trim(out))
+		s.logf("hap %s: GET %s %s -> %d %s", who, strings.Join(ids, ","), req.URL.RawQuery, status, redactBody(out))
 	default:
 		s.logf("hap %s: %s %s -> %d (%d bytes)", who, req.Method, req.URL.Path, status, len(out))
 	}
 }
 
-func trim(b []byte) string {
-	if len(b) > 300 {
-		return string(b[:300]) + "..."
+// redactValue describes a characteristic value without its contents.
+// Numbers, booleans and null are not secret and print as they are; a string
+// prints as its TLV8 structure ("tlv[1:16 2:820]") or its length.
+func redactValue(v json.RawMessage) string {
+	v = json.RawMessage(strings.TrimSpace(string(v)))
+	if len(v) == 0 {
+		return "-"
 	}
-	return string(b)
+	var str string
+	if err := json.Unmarshal(v, &str); err != nil {
+		var n json.Number
+		var b bool
+		d := json.NewDecoder(strings.NewReader(string(v)))
+		d.UseNumber()
+		if string(v) == "null" || d.Decode(&n) == nil || json.Unmarshal(v, &b) == nil {
+			return string(v)
+		}
+		return fmt.Sprintf("<%d bytes>", len(v))
+	}
+	raw, err := base64.StdEncoding.DecodeString(str)
+	if err != nil || len(raw) == 0 {
+		return fmt.Sprintf("<string, %d chars>", len(str))
+	}
+	items, err := tlvDecode(raw)
+	if err != nil {
+		return fmt.Sprintf("<%d bytes>", len(raw))
+	}
+	parts := make([]string, len(items))
+	for i, it := range items {
+		parts[i] = fmt.Sprintf("%d:%d", it.typ, len(it.val))
+	}
+	return "tlv[" + strings.Join(parts, " ") + "]"
+}
+
+// redactBody describes a /characteristics response, values redacted.
+func redactBody(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	var r struct {
+		Chars []struct {
+			IID    uint64          `json:"iid"`
+			Value  json.RawMessage `json:"value"`
+			Status *int            `json:"status"`
+		} `json:"characteristics"`
+	}
+	if json.Unmarshal(b, &r) != nil {
+		return fmt.Sprintf("<%d bytes>", len(b))
+	}
+	parts := make([]string, len(r.Chars))
+	for i, c := range r.Chars {
+		parts[i] = fmt.Sprintf("%d=%s", c.IID, redactValue(c.Value))
+		if c.Status != nil && *c.Status != 0 {
+			parts[i] += fmt.Sprintf("(status %d)", *c.Status)
+		}
+	}
+	return "{" + strings.Join(parts, ", ") + "}"
 }
