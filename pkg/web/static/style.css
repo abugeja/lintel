@@ -1,18 +1,18 @@
 /* Lintel settings page.
-   Warm neutrals tinted toward the brand amber; amber itself is kept for the
-   brand, active motion and the tier pills. State colours only where they
-   carry meaning, always paired with a text label. */
+   Plain neutrals, flat panels with hairline borders, the system font. Amber
+   is the brand (the bar, the mark) and marks motion; state colours only where
+   they carry meaning, always beside a text label. */
 
 :root {
   color-scheme: light dark;
 
-  --bg: oklch(97.4% 0.005 80);
+  --bg: oklch(96.5% 0 0);
   --surface: oklch(100% 0 0);
-  --surface-2: oklch(96.2% 0.007 80);
-  --ink: oklch(23% 0.012 65);
-  --ink-2: oklch(46% 0.014 65);       /* secondary text, 7:1 on surface */
-  --line: oklch(90.5% 0.008 75);
-  --line-strong: oklch(80% 0.01 75);
+  --surface-2: oklch(96.5% 0 0);
+  --ink: oklch(22% 0 0);
+  --ink-2: oklch(45% 0 0);            /* secondary text, 7:1 on surface */
+  --line: oklch(89% 0 0);
+  --line-strong: oklch(78% 0 0);
 
   --accent: oklch(76% 0.145 70);      /* #E8A33D, the lintel */
   --accent-ink: oklch(47% 0.105 62);  /* amber text on light surfaces */
@@ -27,10 +27,8 @@
   --bad-soft: oklch(96% 0.025 27);
 
   --focus: oklch(55% 0.13 62);
-  --shadow: 0 1px 2px oklch(30% 0.02 65 / 0.06), 0 4px 16px -4px oklch(30% 0.02 65 / 0.08);
-
-  --radius: 16px;
-  --radius-sm: 10px;
+  --radius: 8px;
+  --radius-sm: 6px;
   --gap: 20px;
 
   --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -39,13 +37,13 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: oklch(16.5% 0.006 70);
-    --surface: oklch(20.5% 0.007 70);
-    --surface-2: oklch(24% 0.008 70);
-    --ink: oklch(94% 0.006 80);
-    --ink-2: oklch(74% 0.01 75);
-    --line: oklch(29% 0.008 70);
-    --line-strong: oklch(40% 0.01 70);
+    --bg: oklch(15% 0 0);
+    --surface: oklch(19% 0 0);
+    --surface-2: oklch(23% 0 0);
+    --ink: oklch(94% 0 0);
+    --ink-2: oklch(74% 0 0);
+    --line: oklch(30% 0 0);
+    --line-strong: oklch(42% 0 0);
 
     --accent-ink: oklch(83% 0.12 75);
     --accent-soft: oklch(30% 0.05 70);
@@ -59,7 +57,6 @@
     --bad-soft: oklch(27% 0.05 27);
 
     --focus: oklch(80% 0.13 72);
-    --shadow: 0 1px 2px oklch(0% 0 0 / 0.3);
   }
 }
 
@@ -152,11 +149,8 @@ p { text-wrap: pretty; }
 .bad > .state-label { color: var(--bad-ink); }
 .active > .state-label { color: var(--accent-ink); }
 
-/* The one moving thing: a soft ring when something is live. */
-.ok.pulse > .dot,
-.active > .dot { animation: ring 2.4s cubic-bezier(.16, 1, .3, 1) infinite; }
-.ok.pulse > .dot { --ring: var(--ok); }
-.active > .dot { --ring: var(--accent); }
+/* The one moving thing: a soft ring while motion is detected. */
+.active > .dot { animation: ring 2.4s cubic-bezier(.16, 1, .3, 1) infinite; --ring: var(--accent); }
 
 @keyframes ring {
   0%   { box-shadow: 0 0 0 0 color-mix(in oklch, var(--ring) 55%, transparent); }
@@ -165,7 +159,6 @@ p { text-wrap: pretty; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ok.pulse > .dot,
   .active > .dot {
     animation: none;
     box-shadow: 0 0 0 4px color-mix(in oklch, var(--ring) 22%, transparent);
@@ -191,38 +184,15 @@ p { text-wrap: pretty; }
 .mark-post { stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; fill: none; }
 .mark-view { fill: var(--accent); fill-opacity: .3; }
 .wordmark { font-weight: 700; font-size: 1.1875rem; letter-spacing: -0.01em; }
-.tagline {
-  color: var(--ink-2);
-  font-size: .875rem;
-  padding-left: 12px;
-  margin-left: 2px;
-  border-left: 1px solid var(--line-strong);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .conn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  padding: 5px 12px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  background: var(--surface);
-  font-size: .8125rem;
-  font-weight: 600;
-}
-.conn.ok .conn-label { color: var(--ink); }
-.conn.bad .conn-label { color: var(--bad-ink); }
-.version {
   color: var(--ink-2);
-  font: 500 .75rem/1 var(--mono);
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
+  font-size: .875rem;
 }
-.version:empty { display: none; }
+.conn.bad .conn-label { color: var(--bad-ink); font-weight: 600; }
 
 /* ---------- Layout ---------- */
 
@@ -238,8 +208,7 @@ main {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 22px 24px 24px;
+  padding: 20px 24px 22px;
   min-width: 0;
 }
 
@@ -259,14 +228,10 @@ main {
 
 .tabs {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  width: max-content;
+  gap: 8px;
   max-width: 100%;
   overflow-x: auto;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 99px;
+  border-bottom: 1px solid var(--line);
 }
 .tab {
   position: relative;
@@ -278,20 +243,21 @@ main {
   border: 0;
   background: none;
   color: var(--ink-2);
-  font: 600 .9375rem/1 var(--font);
-  padding: 9px 18px;
-  border-radius: 99px;
+  font: 500 .9375rem/1 var(--font);
+  padding: 10px 12px;
+  margin-bottom: -1px;
+  border-bottom: 2px solid transparent;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color .15s ease-out, color .15s ease-out;
+  transition: color .15s ease-out, border-color .15s ease-out;
 }
-.tab:hover { color: var(--ink); }
+.tab:hover { color: var(--ink); border-bottom-color: var(--line-strong); }
 .tab[aria-selected="true"] {
-  background: var(--surface);
   color: var(--ink);
-  box-shadow: var(--shadow);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
 }
-.tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
 .tab-dot {
   display: none;
   width: 7px; height: 7px;
@@ -312,11 +278,8 @@ main {
   :root { --gap: 14px; }
   .topbar, main { padding-left: 16px; padding-right: 16px; }
   .grid, .grid-2 { grid-template-columns: minmax(0, 1fr); }
-  .tabs { width: 100%; }
-  .tab { flex: 1; padding: 9px 10px; }
-  .tabs { border-radius: 22px; }
-  .panel { padding: 18px 18px 20px; border-radius: 14px; }
-  .tagline { display: none; }
+  .tab { flex: 1; padding: 10px 6px; }
+  .panel { padding: 18px 16px 20px; }
 }
 
 /* ---------- Banner (offline) ---------- */
@@ -396,21 +359,14 @@ main {
 .steps li {
   counter-increment: step;
   position: relative;
-  padding-left: 38px;
-  min-height: 26px;
+  padding-left: 24px;
 }
 .steps li::before {
-  content: counter(step);
+  content: counter(step) ".";
   position: absolute;
-  left: 0; top: -1px;
-  display: grid;
-  place-items: center;
-  width: 26px; height: 26px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: .8125rem;
-  font-weight: 700;
+  left: 0;
+  color: var(--ink-2);
+  font-weight: 600;
 }
 .code-inline { font-family: var(--mono); font-weight: 600; letter-spacing: .04em; }
 
@@ -420,10 +376,9 @@ main {
   place-items: center;
   width: 196px; height: 196px;
   padding: 12px;
-  border-radius: 18px;
+  border-radius: var(--radius);
   background: #fff;                       /* QR codes need a light quiet zone in either theme */
   border: 1px solid var(--line);
-  box-shadow: 0 1px 2px oklch(30% 0.02 65 / 0.06), 0 8px 24px -8px oklch(30% 0.02 65 / 0.18);
 }
 .qr-frame img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
 .qr-placeholder { color: oklch(46% 0.014 65); font-size: .875rem; text-align: center; }
@@ -474,7 +429,7 @@ main {
 .paired .code-details { margin-top: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
 .paired .pairing { justify-items: start; grid-template-columns: auto auto; align-items: center; gap: 18px; margin-top: 6px; }
 .paired .pairing figcaption { justify-items: start; }
-.paired .qr-frame { width: 132px; height: 132px; padding: 8px; border-radius: 14px; }
+.paired .qr-frame { width: 132px; height: 132px; padding: 8px; }
 
 @media (max-width: 680px) {
   .hero { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 22px 18px 24px; }
@@ -483,25 +438,14 @@ main {
 }
 
 /* Last motion, on Overview: the answer to "did it record?" */
-.last-event {
-  margin-top: 20px;
-  padding: 14px 16px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  max-width: 60ch;
-}
-.panel .eyebrow {
-  margin: 0 0 6px;
-  color: var(--ink-2);
-  font-size: .75rem;
-  font-weight: 650;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-.outcome { margin: 0; font-size: 1rem; align-items: flex-start; }
-.outcome .dot { margin-top: .45em; }
-.last-event .meta { margin: 4px 0 0; }
+.last-event { margin-top: 18px; max-width: 60ch; }
+.panel .last-label { margin: 0 0 2px; color: var(--ink-2); font-size: .875rem; font-weight: 400; }
+.outcome { margin: 0; font-size: 1rem; font-weight: 600; }
+.outcome.ok { color: var(--ok-ink); }
+.outcome.warn { color: var(--warn-ink); }
+.outcome.bad { color: var(--bad-ink); }
+.outcome.active { color: var(--accent-ink); }
+.last-event .meta { margin: 2px 0 0; }
 
 /* ---------- Buttons and the reset flow ---------- */
 
@@ -588,11 +532,9 @@ p.status { margin: 0; }
 .frame {
   position: relative;
   aspect-ratio: 16 / 9;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
-  background:
-    repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in oklch, var(--line) 55%, transparent) 10px 11px),
-    var(--surface-2);
+  background: var(--surface-2);
   border: 1px solid var(--line);
 }
 .frame img {
@@ -682,15 +624,7 @@ p.status { margin: 0; }
   font-weight: 500;
 }
 .tiers th:last-child, .tiers td:last-child { padding-right: 0; text-align: right; }
-.pill {
-  display: inline-block;
-  padding: 2px 10px;
-  border-radius: 99px;
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-size: .8125rem;
-  font-weight: 650;
-}
+.tiers tbody th { font-weight: 600; }
 
 /* Motion sources */
 .sources { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }

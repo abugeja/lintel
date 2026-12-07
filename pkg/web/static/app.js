@@ -178,7 +178,6 @@ function render(s, polledAt) {
   if (!wasLoading) announce('conn', 'Connected to Lintel');
   else spoken.conn = 'Connected to Lintel';
 
-  setText('version', s.version ? `v${s.version}` : '');
   setText('sys-version', s.version || '—');
   const name = s.name || 'Camera';
   setText('name', name);
@@ -267,7 +266,7 @@ function renderNow(s) {
 
   let label;
   let cls;
-  if (s.stream_ok) { label = 'Live'; cls = 'ok pulse'; }
+  if (s.stream_ok) { label = 'Live'; cls = 'ok'; }
   else if (s.stream_err) { label = 'Reconnecting'; cls = 'warn'; }
   else { label = 'Starting'; cls = null; }
   setState($('stream'), cls, label);
@@ -276,7 +275,8 @@ function renderNow(s) {
     ? (s.last_frame ? `Last frame ${s.last_frame} ago` : '')
     : (s.stream_err || ''));
 
-  setText('viewers', `${count(s.viewers)} at home · ${count(s.remote)} away`);
+  const n = (v) => (v ? count(v) : 'None');
+  setText('viewers', `${n(s.viewers)} at home, ${s.remote ? count(s.remote) : 'none'} away`);
   setText('audio', s.audio ? 'On' : 'Off');
   setNote('audio-note', s.audio ? '' : (s.on_camera
     ? 'Turn it on in Lintel’s settings on the camera’s Apps page.'
@@ -292,7 +292,7 @@ function outcome(e, s, now) {
   switch (e.upload) {
     case 'uploaded': {
       const secs = Math.round(e.clip_seconds || 0);
-      return ['ok', secs ? `Saved to iCloud · ${secs} s clip` : 'Saved to iCloud'];
+      return ['ok', secs ? `${secs} s clip saved to iCloud` : 'Clip saved to iCloud'];
     }
     case 'uploading': return ['active', 'Saving clip to iCloud…'];
     case 'failed': return ['bad', `Clip not saved: ${e.upload_err || 'upload failed'}`];
@@ -304,7 +304,7 @@ function outcome(e, s, now) {
       ? ['warn', 'Home asked to record, but never asked for the clip']
       : ['active', 'Home is recording…'];
   }
-  if (!ended) return ['active', 'Motion now · told Apple Home'];
+  if (!ended) return ['active', 'Motion now, reported to Apple Home'];
   if (!s.paired) return [null, 'Not sent: not paired with Apple Home'];
   if (e.no_hub || !s.sessions) return ['warn', 'Not recorded: no home hub was connected'];
   if (since < 30 * 1000) return [null, 'Waiting for the home hub…'];
@@ -316,6 +316,12 @@ function sourcesText(e, s) {
   return names.length ? names.join(', ') : 'Motion';
 }
 
+// An outcome line: coloured text, no dot (dots are for live state).
+function setOutcome(el, cls, text) {
+  el.className = `outcome ${cls || ''}`.trim();
+  if (el.textContent !== text) el.textContent = text;
+}
+
 function renderLastEvent(s) {
   const box = $('last-event');
   const e = (s.events || [])[0];
@@ -323,14 +329,14 @@ function renderLastEvent(s) {
   if (box.hidden) return;
   const now = Date.now();
   if (!e) {
-    setState($('last-outcome'), null, 'No motion since Lintel started');
+    setOutcome($('last-outcome'), null, 'None since Lintel started');
     setText('last-when', `Started ${formatUptime(s.uptime)} ago`);
     return;
   }
   const [cls, text] = outcome(e, s, now);
-  setState($('last-outcome'), cls, text);
+  setOutcome($('last-outcome'), cls, text);
   const start = new Date(e.start);
-  setText('last-when', `${sourcesText(e, s)} · ${ago(start, now)} (${clock(start)})`);
+  setText('last-when', `${sourcesText(e, s)}, ${ago(start, now)} (${clock(start)})`);
   announce('event', text);
 }
 
@@ -357,14 +363,10 @@ function renderEvents(s) {
     const when = document.createElement('time');
     when.dateTime = e.start;
     when.className = 'meta';
-    when.textContent = `${clock(start)} · ${ago(start, now)}`;
+    when.textContent = `${clock(start)} (${ago(start, now)})`;
     head.append(what, when);
     const out = document.createElement('p');
-    out.className = `status outcome ${cls || ''}`.trim();
-    const label = document.createElement('span');
-    label.className = 'state-label';
-    label.textContent = text;
-    out.append(dot(), label);
+    setOutcome(out, cls, text);
     li.append(head, out);
     return li;
   }));
@@ -597,10 +599,7 @@ function renderVideo(s) {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
-      const pill = document.createElement('span');
-      pill.className = 'pill';
-      pill.textContent = t.name;
-      th.append(pill);
+      th.textContent = t.name;
       const cells = [`${t.width} × ${t.height}`, `${t.fps} fps`, `${(t.max_kbps / 1000).toFixed(1)} Mbps`];
       tr.append(th, ...cells.map((c) => {
         const td = document.createElement('td');
