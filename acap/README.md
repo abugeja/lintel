@@ -37,4 +37,8 @@ Confirmed on a P1468-LE with AXIS OS 12.11.77 ([lab notes](../docs/lab/2026-12-0
 - `localdata` survives upgrades, so the HomeKit identity and pairings are kept;
 - Lintel's mDNS responder coexists with the camera's own.
 
-The package is unsigned. AXIS OS 12 needs **Allow unsigned apps**; AXIS OS 13 will require signing.
+A local build is unsigned: AXIS OS 12 needs **Allow unsigned apps**, and AXIS OS 13 will only
+accept signed ACAPs. Releases are signed through Axis's
+[ACAP signing service](https://www.axis.com/support/acap-signing), which needs `vendor` to be the
+signing account's email; build for it with `ACAP_VENDOR=<email> sh acap/build.sh`, upload the
+`.eap`, and attach the signed file to the release as `Lintel_<version>_aarch64_signed.eap`.

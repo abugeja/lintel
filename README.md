@@ -309,11 +309,13 @@ Switches, the hub's choices and the upload credentials are saved in the state di
 Tested on an AXIS P1468-LE (ARTPEC-8, aarch64) with AXIS OS 12.11. Other ARTPEC-8 and ARTPEC-9
 cameras with HEVC should work but are untested.
 
-1. Download `Lintel_<version>_aarch64.eap` from the
-   [latest release](https://github.com/abugeja/lintel/releases/latest), or build it (needs Docker
-   only): `sh acap/build.sh`, which writes `build/Lintel_<version>_aarch64.eap`.
-2. In the camera's web interface: **Apps**, turn on **Allow unsigned apps**, **Add app**, upload
-   the `.eap`, start it.
+1. Download `Lintel_<version>_aarch64_signed.eap` from the
+   [latest release](https://github.com/abugeja/lintel/releases/latest). It is signed through
+   Axis's ACAP signing service, so it installs without **Allow unsigned apps**. You can also build
+   it yourself (needs Docker only): `sh acap/build.sh` writes an unsigned
+   `build/Lintel_<version>_aarch64.eap`.
+2. In the camera's web interface: **Apps**, **Add app**, upload the `.eap`, start it. For an
+   unsigned build, turn on **Allow unsigned apps** first.
 3. Set the app's parameters (below). With no **Pin**, Lintel generates a random setup code.
 4. Open the app. The settings page shows the QR code and setup code; scan it in the Home app with
    **Add Accessory**. iOS warns that the accessory is uncertified; continue.
@@ -523,7 +525,8 @@ events as 4K clips uploaded to iCloud ([lab notes](docs/lab/2026-12-07-on-camera
   not Opus.
 - **Clips are video only.** A recording audio configuration is advertised but clips carry no audio track.
 - **IPv4 only** for live view and WebRTC.
-- **Unsigned package.** AXIS OS 12 needs "Allow unsigned apps"; AXIS OS 13 will only accept signed ACAPs.
+- **Self-built packages are unsigned.** Only the release's `_signed.eap` is signed; AXIS OS 13 will
+  only accept signed ACAPs.
 - **Shared 4K encoder.** An NVR recording its own 4K stream competes with Lintel's; set `FPS` to 15
   (see [Configuration](#configuration)).
 - **Developer Preview protocol.** The services follow Apple's Developer Preview guide and may change.

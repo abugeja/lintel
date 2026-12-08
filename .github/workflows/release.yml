@@ -46,9 +46,10 @@ jobs:
             --notes-file - $pre <<'NOTES'
           4K HomeKit Secure Video for Axis cameras, running on the camera.
 
-          **On the camera:** install `Lintel_*_aarch64.eap` from the camera's **Apps** page (turn on
-          **Allow unsigned apps** first; the package is not yet signed). Tested on the AXIS P1468-LE
-          with AXIS OS 12.11 and iOS 27.
+          **On the camera:** install `Lintel_*_aarch64_signed.eap` from the camera's **Apps** page.
+          It is signed through Axis's ACAP signing service and is added to the release shortly after
+          it is published. `Lintel_*_aarch64.eap` is the same build, unsigned (needs **Allow unsigned
+          apps**). Tested on the AXIS P1468-LE with AXIS OS 12.11 and iOS 27.
 
           **On a PC:** the `lintel-*` binaries, with a config file (see the README).
 

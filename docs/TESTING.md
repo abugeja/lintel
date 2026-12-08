@@ -60,7 +60,7 @@ validated against the relay.
 sh acap/build.sh            # -> build/Lintel_<version>_aarch64.eap
 ```
 
-On the camera (AXIS OS 12): **Apps**, **Allow unsigned apps** on, **Add app**, upload the `.eap`,
+On the camera (AXIS OS 12): **Apps**, **Allow unsigned apps** on (local builds are unsigned), **Add app**, upload the `.eap`,
 start it. Set the app's parameters (Name, Pin, MotionTopics, FPS, Audio, Debug) and open the app.
 Repeat the Home app steps above.
 
