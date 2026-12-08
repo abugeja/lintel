@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"runtime/pprof"
 	"strings"
 	"time"
 
@@ -167,6 +168,13 @@ func Handler(b Backend, opts ...Options) http.Handler {
 			}
 		})
 	}
+	// Goroutines grouped by stack, for chasing leaks on a running camera.
+	// Stacks only: no keys or other values.
+	mux.HandleFunc("GET /api/debug/goroutines", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = pprof.Lookup("goroutine").WriteTo(w, 1)
+	})
 	mux.HandleFunc("POST /api/motion-topics", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Lintel") != "1" {
 			http.Error(w, "forbidden", http.StatusForbidden)
