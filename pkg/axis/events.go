@@ -76,7 +76,10 @@ func (c *Camera) events(ctx context.Context, topics []string, fn func(Event)) er
 		}
 	}
 	defer conn.Close()
-	go func() { <-ctx.Done(); _ = conn.Close() }()
+	// Close on ctx end, and release the watcher when this attempt returns: the
+	// stream reconnects after every quiet five minutes, so a plain goroutine
+	// waiting on ctx would be left behind each time.
+	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 
 	filters := make([]map[string]string, 0, len(topics))
 	for _, t := range topics {
